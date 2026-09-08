@@ -56,6 +56,11 @@ html {
   /* Stops iOS inflating body text when the phone is turned to landscape. */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Without this, the feed's horizontally-scrollable photo carousels let a touch
+     gesture bleed past their edge into the document itself, which then rubber-bands
+     sideways for a frame — dragging the fixed nav bar along with it. Other tabs have
+     no horizontal scroller, so only the feed ever showed the jitter. */
+  overflow-x: hidden;
   /* Opening a modal hides this element's overflow (see useScrollLock). On a desktop
      browser with a classic scrollbar that would reclaim its width and shift the page
      sideways; reserving the gutter keeps the two states the same width. */

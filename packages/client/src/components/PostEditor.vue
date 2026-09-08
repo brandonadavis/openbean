@@ -34,10 +34,13 @@ const postDate = ref(today());
 const isPrivate = ref(false);
 
 const submitting = ref(false);
+const progress = ref(0);
 const error = ref("");
 const notice = ref("");
 
 const current = computed(() => items.value[index.value]);
+/** Only photos have a byte count to report; a text-only save still spins, just not on one. */
+const hasFiles = computed(() => items.value.some((item) => item.file));
 
 function revokePicked() {
   for (const item of items.value) if (item.file) URL.revokeObjectURL(item.url);
@@ -91,6 +94,7 @@ async function useMetadataDate() {
 async function submit() {
   if (submitting.value) return;
   submitting.value = true;
+  progress.value = 0;
   error.value = "";
   notice.value = "";
   try {
@@ -100,9 +104,10 @@ async function submit() {
       post_date: postDate.value,
     };
     const files = items.value.map((item) => item.file).filter((file) => file !== undefined);
+    const onProgress = (fraction: number) => (progress.value = fraction);
     const { failed, id } = props.post
-      ? await savePost(props.post, draft, files, removed.value)
-      : await createPost(draft, files);
+      ? await savePost(props.post, draft, files, removed.value, onProgress)
+      : await createPost(draft, files, onProgress);
     // Either way the form no longer matches the server: an edit is now the fetched
     // post, a new post is a blank slate.
     reset();
@@ -239,6 +244,16 @@ onBeforeUnmount(revokePicked);
         </button>
       </div>
     </form>
+
+    <div v-if="submitting" class="compose__overlay">
+      <div
+        class="compose__spinner"
+        :class="{ 'compose__spinner--indeterminate': !hasFiles }"
+        :style="hasFiles ? { '--progress': progress * 100 } : {}"
+      >
+        <span v-if="hasFiles">{{ Math.round(progress * 100) }}%</span>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -383,5 +398,51 @@ onBeforeUnmount(revokePicked);
 .compose__submit {
   flex: 1;
   padding: var(--space-3);
+}
+
+.compose__overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.45);
+  z-index: 100;
+}
+
+.compose__spinner {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-accent) calc(var(--progress) * 1%), rgb(255 255 255 / 0.3) 0);
+  transition: background 0.1s linear;
+}
+
+.compose__spinner::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--color-bg);
+}
+
+.compose__spinner span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.compose__spinner--indeterminate {
+  background: conic-gradient(var(--color-accent), rgb(255 255 255 / 0.3));
+  animation: compose-spin 0.8s linear infinite;
+}
+
+@keyframes compose-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 </style>

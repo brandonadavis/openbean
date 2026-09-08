@@ -1,48 +1,34 @@
 <script setup lang="ts">
-import type { Invite, User } from "@openbean/shared";
+import type { User } from "@openbean/shared";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
 import { day } from "../format.ts";
+import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
 
-type InviteRow = Invite & { redeemed_by_name: string | null };
-
 const router = useRouter();
-const error = ref("");
 
 const name = ref(currentUser.value?.name ?? "");
 const savingName = ref(false);
 const nameSaved = ref(false);
 
-const users = ref<User[]>([]);
-const invites = ref<InviteRow[]>([]);
-
 /** Every handler here is a one-shot admin action; show the failure, keep the page. */
 async function run(fn: () => Promise<void>) {
-  error.value = "";
+  settings.error = "";
   try {
     await fn();
   } catch (err) {
-    error.value = (err as Error).message;
+    settings.error = (err as Error).message;
     // A rejected role/access change leaves the control showing the value that
     // didn't stick, so re-read the rows the server actually has.
-    if (isAdmin.value) load();
+    loadSettings();
   }
 }
 
-const load = () =>
-  run(async () => {
-    [users.value, invites.value] = await Promise.all([
-      api.get<User[]>("/users"),
-      api.get<InviteRow[]>("/invites"),
-    ]);
-  });
-
-onMounted(() => {
-  if (isAdmin.value) load();
-});
+// Every arrival re-reads the rows; the ones already in the store stay up meanwhile.
+onMounted(loadSettings);
 
 const saveName = () =>
   run(async () => {
@@ -62,22 +48,15 @@ const patchUser = (u: User, body: Partial<User>) =>
     Object.assign(u, updated);
   });
 
-const removeUser = (u: User) =>
-  run(async () => {
-    if (!confirm(`Delete ${u.name} and all their posts? This cannot be undone.`)) return;
-    await api.del(`/users/${u.id}`);
-    users.value = users.value.filter((row) => row.id !== u.id);
-  });
-
 const createInvite = () =>
   run(async () => {
-    invites.value.unshift(await api.post<InviteRow>("/invites"));
+    settings.invites.unshift(await api.post<InviteRow>("/invites"));
   });
 
 const revokeInvite = (invite: InviteRow) =>
   run(async () => {
     await api.del(`/invites/${invite.id}`);
-    invites.value = invites.value.filter((row) => row.id !== invite.id);
+    settings.invites = settings.invites.filter((row) => row.id !== invite.id);
   });
 
 const inviteUrl = (code: string) => `${location.origin}/?invite=${code}`;
@@ -85,34 +64,26 @@ const copy = (code: string) => navigator.clipboard?.writeText(inviteUrl(code));
 
 const signOut = async () => {
   await logout();
+  // The next sign-in is not necessarily the same person, so leave them nothing.
+  settings.users = [];
+  settings.invites = [];
   router.push("/login");
 };
 </script>
 
 <template>
   <main class="container">
-    <p v-if="error" class="error settings__error">{{ error }}</p>
+    <p v-if="settings.error" class="error settings__error">{{ settings.error }}</p>
 
     <section class="settings__section">
       <h1>Your profile</h1>
       <form class="settings__row" @submit.prevent="saveName">
         <label class="field settings__field">
           <span class="muted">Display name</span>
-          <input
-            v-model="name"
-            maxlength="80"
-            required
-            autocomplete="name"
-            autocapitalize="words"
-            autocorrect="off"
-            enterkeyhint="done"
-          />
+          <input v-model="name" maxlength="80" required autocomplete="name" autocapitalize="words" autocorrect="off"
+            enterkeyhint="done" />
         </label>
-        <button
-          class="button button-primary"
-          type="submit"
-          :disabled="savingName || !name.trim()"
-        >
+        <button class="button button-primary" type="submit" :disabled="savingName || !name.trim()">
           Save
         </button>
       </form>
@@ -123,49 +94,22 @@ const signOut = async () => {
       <section class="settings__section">
         <h1>Members</h1>
         <ul class="list">
-          <li v-for="user in users" :key="user.id" class="list__item">
+          <li v-for="user in settings.users" :key="user.id" class="list__item">
             <div class="list__main">
               <strong>{{ user.name }}</strong>
               <span class="muted">{{ user.email }}</span>
             </div>
-            <label class="muted">
-              <input
-                type="checkbox"
-                :checked="!!user.has_private_feed_access"
-                :disabled="user.role === 'admin'"
-                @change="
-                  patchUser(user, {
-                    has_private_feed_access: ($event.target as HTMLInputElement)
-                      .checked
-                      ? 1
-                      : 0,
-                  })
-                "
-              />
-              Private feed
-            </label>
-            <select
-              :value="user.role"
-              aria-label="Role"
-              @change="
-                patchUser(user, {
-                  role: ($event.target as HTMLSelectElement)
-                    .value as User['role'],
-                })
-              "
-            >
+
+            <select :value="user.role" aria-label="Role" @change="
+              patchUser(user, {
+                role: ($event.target as HTMLSelectElement)
+                  .value as User['role'],
+              })
+              ">
               <option value="member">Member</option>
               <option value="admin">Admin</option>
+              <option value="disabled">Disabled</option>
             </select>
-            <button
-              v-if="user.id !== currentUser?.id"
-              class="button button-danger"
-              type="button"
-              :aria-label="`Delete ${user.name}`"
-              @click="removeUser(user)"
-            >
-              Remove
-            </button>
           </li>
         </ul>
       </section>
@@ -178,7 +122,7 @@ const signOut = async () => {
           </button>
         </div>
         <ul class="list">
-          <li v-for="invite in invites" :key="invite.id" class="list__item">
+          <li v-for="invite in settings.invites" :key="invite.id" class="list__item">
             <div class="list__main">
               <code>{{ invite.code }}</code>
               <span class="muted">
@@ -193,12 +137,8 @@ const signOut = async () => {
               <button class="button" type="button" @click="copy(invite.code)">
                 Copy link
               </button>
-              <button
-                class="button button-danger"
-                type="button"
-                :aria-label="`Revoke invite ${invite.code}`"
-                @click="revokeInvite(invite)"
-              >
+              <button class="button button-danger" type="button" :aria-label="`Revoke invite ${invite.code}`"
+                @click="revokeInvite(invite)">
                 Remove
               </button>
             </template>
@@ -267,7 +207,7 @@ const signOut = async () => {
   flex: 1;
 }
 
-.list__main > * {
+.list__main>* {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

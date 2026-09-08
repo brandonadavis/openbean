@@ -36,26 +36,3 @@ export async function deleteComment(db: Db, comment: { id: number; post_id: numb
     comment.post_id,
   );
 }
-
-/** Remove a member along with their posts, comments and likes. */
-export async function deleteUser(db: Db, storage: S3, userId: number) {
-  // ponytail: one round trip per post/comment. Family-sized data, so not worth batching.
-  for (const p of await db.all<{ id: number }>(
-    "SELECT id FROM posts WHERE author_id = ?",
-    userId,
-  )) {
-    await deletePost(db, storage, p.id);
-  }
-  for (const cm of await db.all<{ id: number; post_id: number }>(
-    "SELECT id, post_id FROM comments WHERE author_id = ?",
-    userId,
-  )) {
-    await deleteComment(db, cm);
-  }
-  await db.run(unlike("posts", "post", "user_id = ?"), userId);
-  await db.run(unlike("comments", "comment", "user_id = ?"), userId);
-  await db.run("DELETE FROM likes WHERE user_id = ?", userId);
-  // Redeemed invites are spent; keeping them would leave FK references to the deleted user.
-  await db.run("DELETE FROM invites WHERE created_by = ? OR redeemed_by = ?", userId, userId);
-  await db.run("DELETE FROM users WHERE id = ?", userId);
-}

@@ -39,7 +39,7 @@ export const session: MiddlewareHandler<AppEnv> = async (c, next) => {
     try {
       const { payload } = await jwtVerify(token, secret(c));
       const user = await c.env.db.first<User>("SELECT * FROM users WHERE id = ?", payload.sub);
-      if (user) c.set("user", user);
+      if (user && user.role !== "disabled") c.set("user", user);
     } catch {
       // expired or tampered — treated as signed out
     }

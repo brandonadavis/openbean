@@ -4,7 +4,7 @@
  * wrangler's esbuild, and Vite's esbuild all strip types from source on the fly).
  */
 
-export type Role = "admin" | "member";
+export type Role = "admin" | "member" | "disabled";
 
 export type User = {
   id: number;

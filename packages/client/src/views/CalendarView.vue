@@ -5,7 +5,7 @@ import AppIcon from "../components/AppIcon.vue";
 import PostModal from "../components/PostModal.vue";
 import { useInfiniteScroll } from "../composables/viewport.ts";
 import { monthLabel } from "../format.ts";
-import { calendar, getPost, loadMonth } from "../stores/posts.ts";
+import { calendar, getPost, loadMonth, refreshCalendar } from "../stores/posts.ts";
 
 const route = useRoute();
 const router = useRouter();
@@ -50,9 +50,8 @@ async function fill() {
 }
 
 useInfiniteScroll(sentinel, fill);
-onMounted(() => {
-  if (calendar.months.length === 0) fill();
-});
+// Every arrival re-reads the months already loaded; only a first visit has to page.
+onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
 </script>
 
 <template>

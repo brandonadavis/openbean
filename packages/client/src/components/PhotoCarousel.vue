@@ -13,7 +13,7 @@ export type CarouselImage = {
 };
 
 const props = withDefaults(
-  defineProps<{ images: CarouselImage[]; alt?: string; load?: boolean }>(),
+  defineProps<{ images: CarouselImage[]; alt?: string; load?: boolean; detail?: boolean }>(),
   { alt: "", load: true },
 );
 /** Two-way so a thumbnail strip (or anything else) can drive the carousel. */
@@ -21,6 +21,15 @@ const index = defineModel<number>("index", { default: 0 });
 
 const track = ref<HTMLElement | null>(null);
 const multiple = computed(() => props.images.length > 1);
+
+/**
+ * On first mount only the current slide is worth fetching — most feed browsing never
+ * swipes a card at all. Once someone actually interacts with this post (swipes/arrows
+ * here, or it's open in the detail view), the rest of the album is worth fetching too:
+ * they're now looking at it, not just scrolling past.
+ */
+const interacted = ref(false);
+const engaged = computed(() => props.detail || interacted.value);
 
 const slideAt = (el: HTMLElement) => Math.round(el.scrollLeft / el.clientWidth);
 
@@ -48,14 +57,21 @@ const slideStyle = (image: CarouselImage) => ({
 });
 
 function onScroll() {
-  if (track.value) index.value = slideAt(track.value);
+  const el = track.value;
+  // A card the feed has skipped (content-visibility: auto) still gets scroll events as
+  // its track is torn down and restored, but its width is 0 while unlaid-out — and the
+  // NaN index that falls out of the division makes every slide non-current.
+  if (!el?.clientWidth) return;
+  index.value = slideAt(el);
+  interacted.value = true;
 }
 
 // Scroll only when something other than the scroll handler moved the index,
 // otherwise the two fight each other mid-gesture.
 watch(index, (to) => {
   const el = track.value;
-  if (el && slideAt(el) !== to) el.scrollTo({ behavior: "smooth", left: to * el.clientWidth });
+  if (el?.clientWidth && slideAt(el) !== to)
+    el.scrollTo({ behavior: "smooth", left: to * el.clientWidth });
 });
 
 watch(
@@ -81,17 +97,16 @@ watch(
         class="carousel__slide"
         :style="slideStyle(image)"
       >
-        <!-- No src at all (not src="") when far offscreen: an empty src resolves to
-             the page URL and refetches the document. The slide keeps its box either way.
-             The slide on screen loads eagerly: `load` (three viewports, from the card's
-             own observer) already gates whole cards, so leaving the visible photo to
-             native lazy loading stacks a second, opaque gate on top of a working one —
-             and when it declines, the card sits on its placeholder forever. Offscreen
-             slides of a multi-photo post stay lazy, and swiping promotes them. -->
+        <!-- src is the only gate, and it is absent (not src="", which resolves to the
+             page URL and refetches the document) until the photo is wanted. `load` is the
+             card's own observer — three viewports, so the feed loads a post's first photo
+             as it comes up; the rest of the album waits for engagement. No `loading`
+             attribute: native lazy loading is a second, opaque gate over a working one,
+             and inside a content-visibility-skipped card the browser sees an empty box,
+             declines, and never reconsiders — the card sits on its thumbnail for good. -->
         <img
-          :src="load ? image.url : undefined"
+          :src="load && (engaged || i === index) ? image.url : undefined"
           :alt="alt"
-          :loading="i === index ? 'eager' : 'lazy'"
           decoding="async"
         />
         <slot name="overlay" :image="image" :index="i" />

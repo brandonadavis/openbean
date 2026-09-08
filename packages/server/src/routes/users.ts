@@ -1,7 +1,5 @@
 import type { Hono } from "hono";
 import { requireAdmin } from "../auth.ts";
-import { deleteUser } from "../content.ts";
-import { s3 } from "../s3.ts";
 import type { AppEnv, User } from "../types.ts";
 import { text } from "../util.ts";
 
@@ -30,11 +28,21 @@ export function userRoutes(app: Hono<AppEnv>) {
       c.req.param("id"),
     );
     if (!target) return c.json({ error: "Not found" }, 404);
-    if (body.role !== undefined && body.role !== "admin" && body.role !== "member") {
+    if (
+      body.role !== undefined &&
+      body.role !== "admin" &&
+      body.role !== "member" &&
+      body.role !== "disabled"
+    ) {
       return c.json({ error: "Invalid role" }, 400);
     }
-    // Don't let the last admin demote themselves out of the deployment.
-    if (body.role === "member" && target.role === "admin" && (await adminCount(c)) < 2) {
+    // Don't let the last admin demote or disable themselves out of the deployment.
+    if (
+      body.role !== undefined &&
+      body.role !== "admin" &&
+      target.role === "admin" &&
+      (await adminCount(c)) < 2
+    ) {
       return c.json({ error: "Cannot demote the last admin" }, 400);
     }
     await c.env.db.run(
@@ -46,15 +54,6 @@ export function userRoutes(app: Hono<AppEnv>) {
       target.id,
     );
     return c.json(await c.env.db.first<User>("SELECT * FROM users WHERE id = ?", target.id));
-  });
-
-  app.delete("/api/users/:id", requireAdmin, async (c) => {
-    const id = Number(c.req.param("id"));
-    if (id === c.get("user").id) return c.json({ error: "Cannot delete yourself" }, 400);
-    const target = await c.env.db.first<User>("SELECT * FROM users WHERE id = ?", id);
-    if (!target) return c.json({ error: "Not found" }, 404);
-    await deleteUser(c.env.db, s3(c.env), id);
-    return c.json({ ok: true });
   });
 }
 

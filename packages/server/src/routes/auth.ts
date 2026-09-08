@@ -70,6 +70,7 @@ export function authRoutes(app: Hono<AppEnv>) {
     const existing = await db.first<User>("SELECT * FROM users WHERE google_sub = ?", claims.sub);
     const user = existing ?? (await createUser(c, claims, state.invite ?? null));
     if (!user) return c.redirect("/?error=invite_required");
+    if (user.role === "disabled") return c.redirect("/?error=account_disabled");
 
     await issueSession(c, user.id);
     return c.redirect("/");

@@ -19,14 +19,25 @@ export const api = {
   post: <T>(path: string, body?: unknown) => req<T>("POST", path, body),
 };
 
-/** Direct-to-bucket PUT — not /api, no credentials, signature is in the query string. */
-export async function uploadToBucket(url: string, body: Blob) {
-  const res = await fetch(url, {
-    body,
+/**
+ * Direct-to-bucket PUT — not /api, no credentials, signature is in the query string.
+ * XHR instead of fetch so `onProgress` can report bytes sent; fetch has no upload
+ * progress event.
+ */
+export function uploadToBucket(url: string, body: Blob, onProgress?: (loaded: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
     // Stored as object metadata and echoed on every read, so the browser keeps the photo
     // instead of refetching it each time the feed re-renders. Photo keys are immutable.
-    headers: { "Cache-Control": "public, max-age=31536000, immutable", "Content-Type": body.type },
-    method: "PUT",
+    xhr.setRequestHeader("Cache-Control", "public, max-age=31536000, immutable");
+    xhr.setRequestHeader("Content-Type", body.type);
+    if (onProgress) xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`Upload failed: ${xhr.status}`));
+    });
+    xhr.addEventListener("error", () => reject(new Error("Upload failed")));
+    xhr.send(body);
   });
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
 }

@@ -89,6 +89,7 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
       :images="post.photos"
       :alt="`Photo from ${post.author.name}`"
       :load="load"
+      :detail="detail"
     />
 
     <footer v-if="detail" class="post__actions">
@@ -132,9 +133,13 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
 <style scoped>
 .post {
   /* Skip style/layout/paint for cards that are offscreen. `auto` in the intrinsic size
-     means "reuse the height you last measured", so the scrollbar stays honest. */
+     means "reuse the size you last measured", so the scrollbar stays honest.
+     Two axes, not one: a single length applies to both, which gave every not-yet-seen
+     card a 400px intrinsic *width*. The feed's grid column is `auto`, so it sized to
+     that max-content and the page came out ~10px wider than a 390px phone until enough
+     cards had been measured for real. `none` leaves the width to the column. */
   content-visibility: auto;
-  contain-intrinsic-size: auto 400px;
+  contain-intrinsic-size: auto none auto 400px;
   border-radius: var(--radius);
 }
 

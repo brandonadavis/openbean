@@ -29,7 +29,7 @@ const env = {
 const users: Record<string, User> = {};
 const cookies: Record<string, string> = {};
 
-async function seed(name: string, role: "admin" | "member", priv = 0) {
+async function seed(name: string, role: "admin" | "member" | "disabled", priv = 0) {
   const { id } = await env.db.run(
     `INSERT INTO users (google_sub, name, email, role, has_private_feed_access, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
@@ -242,25 +242,37 @@ test("only admins manage invites and users", async () => {
     }),
   );
   assert.equal(updated.role, "admin");
+  // ada started as the only admin; demote cid back to member so it stays that way for other tests.
+  await call("ada", `/api/users/${users.cid.id}`, {
+    body: JSON.stringify({ role: "member" }),
+    method: "PATCH",
+  });
+  assert.equal(
+    (
+      await call("ada", `/api/users/${users.ada.id}`, {
+        body: JSON.stringify({ role: "disabled" }),
+        method: "PATCH",
+      })
+    ).status,
+    400,
+  );
 });
 
-test("deleting a user cleans up their content and invite rows", async () => {
+test("disabling a user blocks their access without touching their content", async () => {
   await seed("eve", "member");
   const eve = users.eve;
-  // Simulate eve having joined via an invite; the FK rows must not block deletion.
-  await env.db.run(
-    "INSERT INTO invites (code, created_by, redeemed_by, redeemed_at, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    "evecode",
-    users.ada.id,
-    eve.id,
-    new Date().toISOString(),
-    new Date().toISOString(),
-    new Date().toISOString(),
+  const post = await json(
+    await call("eve", "/api/posts", { body: JSON.stringify({ body: "bye" }), method: "POST" }),
   );
-  await call("eve", "/api/posts", { body: JSON.stringify({ body: "bye" }), method: "POST" });
-  assert.equal((await call("ada", `/api/users/${eve.id}`, { method: "DELETE" })).status, 200);
-  assert.equal(await env.db.first("SELECT id FROM users WHERE id = ?", eve.id), null);
-  assert.equal(await env.db.first("SELECT id FROM invites WHERE redeemed_by = ?", eve.id), null);
+  const disabled = await json(
+    await call("ada", `/api/users/${eve.id}`, {
+      body: JSON.stringify({ role: "disabled" }),
+      method: "PATCH",
+    }),
+  );
+  assert.equal(disabled.role, "disabled");
+  assert.equal((await call("eve", "/api/posts")).status, 401);
+  assert.notEqual(await env.db.first("SELECT id FROM posts WHERE id = ?", post.id), null);
 });
 
 test("feed pages by cursor", async () => {
