@@ -19,14 +19,14 @@
     }
   ],
   "vars": {
-    "APP_ORIGIN": "https://beans.subdavis.com",
+    "APP_ORIGIN": "https://beans.radch.net",
     "BOOTSTRAP_ADMIN_EMAIL": "davis.a.brandon@gmail.com",
-    "S3_BUCKET": "photobucket.subdavis.com",
+    "S3_BUCKET": "photobucket.radch.net",
     "S3_ENDPOINT": "https://storage.googleapis.com",
     "S3_REGION": "auto",
     "MAX_PHOTOS_PER_POST": "20"
   },
-  "routes": [{ "pattern": "beans.subdavis.com", "custom_domain": true }],
+  "routes": [{ "pattern": "beans.radch.net", "custom_domain": true }],
   "secrets": {
     "required": [
       "JWT_SECRET",
