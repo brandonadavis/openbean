@@ -2,7 +2,7 @@
 # immich-server and to sit on a network called immich-net in the same project.
 services:
   openbean:
-    image: ghcr.io/subdavis/openbean:latest
+    image: ghcr.io/brandonadavis/openbean:latest
     container_name: openbean
     restart: unless-stopped
     # Must be able to write to the /data mount below.

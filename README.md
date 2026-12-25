@@ -43,5 +43,5 @@ everything in memory, so delete `packages/server/data` when you restart it.
 
 ## Shipping it
 
-Every push builds `ghcr.io/subdavis/openbean`; `:latest` is `main`.
+Every push builds `ghcr.io/brandonadavis/openbean`; `:latest` is `main`.
 See [DEPLOY.md](./DEPLOY.md).
