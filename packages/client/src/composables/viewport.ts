@@ -6,8 +6,12 @@ function observe(
   rootMargin: string,
   onChange: (hit: boolean) => void,
 ) {
+  // Entries arrive oldest-first and a single callback can carry several for the same
+  // element — a backgrounded tab delivers the whole queue at once on resume. Only the
+  // last one is the current state; `some()` would take a stale "entering" over the
+  // "left the window" that followed it and pin the card loaded forever.
   const observer = new IntersectionObserver(
-    (entries) => onChange(entries.some((entry) => entry.isIntersecting)),
+    (entries) => onChange(entries[entries.length - 1].isIntersecting),
     { rootMargin },
   );
   watch(
@@ -29,18 +33,20 @@ export function useInfiniteScroll(sentinel: Ref<HTMLElement | null>, onIntersect
 }
 
 /**
- * True once `el` has come within three viewports of the visible area. Latches on first
- * hit — a photo that's already loaded has no reason to unload as it scrolls back out.
+ * Whether `el` is within three viewports of the visible area, released again when it
+ * isn't. Gates photo loading, so what the feed holds is bounded by the window rather
+ * than by how far you've scrolled: every image that has ever come near the viewport is
+ * easily hundreds of MB of decoded bitmaps, which trips iOS's "webpage was reloaded
+ * because it was using significant memory" tab kill in the standalone-PWA context.
  *
- * Gates full-resolution photo loading so a long scrolled feed doesn't decode every post's
- * image at once: that's easily hundreds of MB of decoded bitmaps, which trips iOS's
- * "webpage was reloaded because it was using significant memory" tab kill in the more
- * memory-constrained standalone-PWA context.
+ * Dropping the src frees the decode; the card keeps its thumbnail background meanwhile.
+ * Scrolling back is a cache hit, not a refetch — photo URLs are signed to a stable window
+ * and served immutable precisely so the browser can keep them.
  */
 export function useLoadNear(el: Ref<HTMLElement | null>) {
   const loaded = ref(false);
-  observe(el, "300% 0px", (hit) => {
-    if (hit) loaded.value = true;
+  observe(el, "200% 0px", (hit) => {
+    loaded.value = hit;
   });
   return loaded;
 }

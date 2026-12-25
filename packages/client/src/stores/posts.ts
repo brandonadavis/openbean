@@ -1,7 +1,7 @@
 import type { Comment, CommentView, Post, PostDetail, PostView } from "@openbean/shared";
 import { reactive } from "vue";
 import { api, uploadToBucket } from "../api.ts";
-import { prepare } from "../thumbnail.ts";
+import type { Prepared } from "../thumbnail.ts";
 import { currentUser } from "./session.ts";
 
 /** A feed row upgraded in place by the detail fetch, so the extras are optional. */
@@ -245,38 +245,40 @@ export async function toggleCommentLike(comment: CommentView) {
 
 export type Draft = { body: string; post_date: string; is_private: boolean };
 
-type UploadTarget = { id: number; uploadUrl: string; thumbUploadUrl: string | null };
+type UploadTarget = {
+  id: number;
+  uploadUrl: string;
+  thumbUploadUrl: string | null;
+  displayUploadUrl: string | null;
+};
 
 type Progress = (fraction: number) => void;
 
 /**
- * Uploads picked files as photos on a post that already exists, appended after any it
- * already has. Returns how many were lost: a photo whose direct PUT fails deletes its
+ * Uploads already-prepared photos onto a post that exists, appended after any it already
+ * has. Preparing happens in the editor, at pick time, so what it previews is exactly what
+ * gets uploaded. Returns how many were lost: a photo whose direct PUT fails deletes its
  * own row, so the post is still consistent and the caller can say so.
  */
-async function uploadPhotos(postId: number, files: File[], onProgress?: Progress) {
-  if (files.length === 0) return 0;
-
-  // Decode, measure and thumbnail before asking for URLs: a file this browser cannot
-  // read is counted as failed here rather than uploaded and shown broken to everyone.
-  const prepared = (await Promise.all(files.map((f) => prepare(f).catch(() => null)))).filter(
-    (p) => p !== null,
-  );
-  let failed = files.length - prepared.length;
-  if (prepared.length === 0) return failed;
+async function uploadPhotos(postId: number, prepared: Prepared[], onProgress?: Progress) {
+  if (prepared.length === 0) return 0;
+  let failed = 0;
 
   const { photos } = await api.post<{ photos: UploadTarget[] }>(
     `/posts/${postId}/photos`,
     prepared.map((p) => ({
       contentType: p.file.type,
+      // The rendition's own type, so the key gets the right extension even on a browser
+      // whose canvas fell back to JPEG.
+      display: p.display?.type ?? null,
       height: p.height,
       thumb: p.thumb !== null,
       width: p.width,
     })),
   );
 
-  // Progress is tracked in main-photo bytes only — thumbnails are tiny and best-effort,
-  // not worth the extra bookkeeping.
+  // Progress is tracked in original bytes only — the renditions are a fraction of the
+  // size and best-effort, not worth the extra bookkeeping.
   const totalBytes = prepared.reduce((sum, p) => sum + p.file.size, 0);
   const loaded = new Array(prepared.length).fill(0);
   const report = () =>
@@ -297,20 +299,26 @@ async function uploadPhotos(postId: number, files: File[], onProgress?: Progress
         await api.del(`/posts/${postId}/photos/${photo.id}`).catch(() => {});
         return;
       }
-      // The thumbnail is only the placeholder — losing it costs a blurry first
-      // paint, not the photo, so it never fails the upload.
-      if (photo.thumbUploadUrl && item.thumb) {
-        await uploadToBucket(photo.thumbUploadUrl, item.thumb).catch(() => {});
-      }
+      // Renditions are derived from an original that is already safely in the bucket —
+      // losing one costs a blurry placeholder or a fat feed image, not the photo, so
+      // neither ever fails the upload. The backfill script can regenerate them.
+      await Promise.all([
+        photo.thumbUploadUrl && item.thumb
+          ? uploadToBucket(photo.thumbUploadUrl, item.thumb).catch(() => {})
+          : null,
+        photo.displayUploadUrl && item.display
+          ? uploadToBucket(photo.displayUploadUrl, item.display).catch(() => {})
+          : null,
+      ]);
     }),
   );
   return failed;
 }
 
 /** Create → upload photos → publish, the flow the API is built around. */
-export async function createPost(draft: Draft, files: File[], onProgress?: Progress) {
+export async function createPost(draft: Draft, photos: Prepared[], onProgress?: Progress) {
   const post = await api.post<Post>("/posts", draft);
-  const failed = await uploadPhotos(post.id, files, onProgress);
+  const failed = await uploadPhotos(post.id, photos, onProgress);
   await api.post<Post>(`/posts/${post.id}/publish`);
   invalidateFeed();
   return { failed, id: post.id };
@@ -320,13 +328,13 @@ export async function createPost(draft: Draft, files: File[], onProgress?: Progr
 export async function savePost(
   post: CachedPost,
   draft: Draft,
-  files: File[],
+  photos: Prepared[],
   removedPhotoIds: number[],
   onProgress?: Progress,
 ) {
   await api.patch<Post>(`/posts/${post.id}`, draft);
   await Promise.all(removedPhotoIds.map((id) => api.del(`/posts/${post.id}/photos/${id}`)));
-  const failed = await uploadPhotos(post.id, files, onProgress);
+  const failed = await uploadPhotos(post.id, photos, onProgress);
   // Feed and calendar are ordered and keyed by post_date; everything else is the same
   // reactive object they already render, so only a moved post needs them refetched.
   const moved = post.post_date !== draft.post_date;

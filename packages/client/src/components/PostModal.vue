@@ -241,10 +241,13 @@ onMounted(() => dialog.value?.showModal());
 </template>
 
 <style scoped>
+
 .modal {
   width: min(100%, var(--content-width));
+  overscroll-behavior: none;
   max-width: none;
-  height: 100dvh;
+  height: calc(100dvh - 40px);
+  top: 40px;
   max-height: none;
   margin: 0 auto;
   padding: 0;
@@ -255,6 +258,7 @@ onMounted(() => dialog.value?.showModal());
      the shell's insets. */
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
+  border-radius: 20px 20px 0 0;
 }
 
 .modal::backdrop {
@@ -272,8 +276,8 @@ onMounted(() => dialog.value?.showModal());
   flex-direction: column;
   height: 100%;
   overflow-y: auto;
-  /* Reaching the end of the comments shouldn't hand the gesture to the feed behind. */
-  overscroll-behavior: contain;
+  overscroll-behavior: none;
+
 }
 
 .modal__bar {
@@ -282,17 +286,20 @@ onMounted(() => dialog.value?.showModal());
   z-index: 1;
   display: flex;
   align-items: center;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   /* In the installed app the status bar overlaps the top of the sheet. */
-  padding-top: calc(var(--space-3) + var(--safe-top));
-  border-bottom: var(--border);
+  padding-top: calc(var(--space-4) + var(--safe-top));
   background: var(--color-bg);
 }
 
 /* Icon-only, so it ends up under the minimum touch target without help. */
 .modal__close {
   min-width: var(--tap-target);
+  height: var(--tap-target);
   justify-content: center;
+  border: 2px solid black;
+  border-radius: 100%;
+  background-color: lightsteelblue;
 }
 
 .modal__steps {
@@ -308,7 +315,6 @@ onMounted(() => dialog.value?.showModal());
 
 .modal__comments {
   padding: var(--space-2) var(--space-4);
-  border-top: var(--border);
 }
 
 .comment {

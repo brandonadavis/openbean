@@ -179,12 +179,21 @@ test("photos get presigned upload URLs and delete cleanly", async () => {
   );
   const { photos } = await json(
     await call("bob", `/api/posts/${post.id}/photos`, {
-      body: JSON.stringify([{ contentType: "image/jpeg", height: 3000, thumb: true, width: 4000 }]),
+      body: JSON.stringify([
+        {
+          contentType: "image/jpeg",
+          display: "image/webp",
+          height: 3000,
+          thumb: true,
+          width: 4000,
+        },
+      ]),
       method: "POST",
     }),
   );
   assert.match(photos[0].uploadUrl, /X-Amz-Signature=[0-9a-f]{64}/);
   assert.match(photos[0].thumbUploadUrl, /thumb\.webp\?.*X-Amz-Signature=/);
+  assert.match(photos[0].displayUploadUrl, /display\.webp\?.*X-Amz-Signature=/);
 
   for (const contentType of ["application/pdf", "image/heic", "image/heif"]) {
     assert.equal(
@@ -207,11 +216,17 @@ test("photos get presigned upload URLs and delete cleanly", async () => {
     }),
   );
   assert.equal(plain[0].thumbUploadUrl, null);
+  assert.equal(plain[0].displayUploadUrl, null);
 
   await call("bob", `/api/posts/${post.id}/publish`, { method: "POST" });
   let detail = await json(await call("bob", `/api/posts/${post.id}`));
-  assert.match(detail.photos[0].url, /X-Amz-Signature=/);
   assert.match(detail.photos[0].thumb_url, /X-Amz-Signature=/);
+  assert.match(detail.photos[0].display_url, /display\.webp\?.*X-Amz-Signature=/);
+  // Nothing renders the original when there's a rendition, so it isn't signed at all.
+  assert.equal(detail.photos[0].url, null);
+  // The photo without one still gets the original, which is all it has to show.
+  assert.equal(detail.photos[1].display_url, null);
+  assert.match(detail.photos[1].url, /X-Amz-Signature=/);
   assert.deepEqual([detail.photos[0].width, detail.photos[0].height], [4000, 3000]);
   assert.equal(detail.photos[1].thumb_url, null);
 

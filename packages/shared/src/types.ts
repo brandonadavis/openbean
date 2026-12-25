@@ -36,6 +36,8 @@ export type Photo = {
   storage_key: string;
   /** 180px-wide WebP copy, or null when the client could not produce one. */
   thumb_key: string | null;
+  /** 1600px-wide WebP copy — what the app renders. Null means render the original. */
+  display_key: string | null;
   sort_order: number;
   /** Intrinsic size of the original; null for rows uploaded before it was captured. */
   width: number | null;
@@ -69,8 +71,15 @@ export type Author = { id: number; name: string; avatar_url: string | null };
 export type PhotoView = {
   id: number;
   sort_order: number;
-  url: string;
+  /**
+   * The original, full resolution — and null whenever `display_url` is set, because
+   * nothing renders it and signing it costs a round of crypto and ~700 bytes a photo.
+   * Serving originals for download means a route of its own, not this field.
+   */
+  url: string | null;
   thumb_url: string | null;
+  display_url: string | null;
+  /** Intrinsic size of the original, which is also every rendition's aspect ratio. */
   width: number | null;
   height: number | null;
 };

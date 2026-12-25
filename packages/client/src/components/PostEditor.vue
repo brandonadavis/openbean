@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, markRaw, onBeforeUnmount, ref, watch } from "vue";
 import { exifDate } from "../exif.ts";
 import { today } from "../format.ts";
 import type { CachedPost } from "../stores/posts.ts";
 import { createPost, savePost } from "../stores/posts.ts";
+import { type Prepared, prepareInWorker } from "../thumbnail.ts";
 import AppIcon from "./AppIcon.vue";
 import PhotoCarousel from "./PhotoCarousel.vue";
 
@@ -14,10 +15,15 @@ const emit = defineEmits<{ saved: [id: number]; cancel: [] }>();
 /** One list for both kinds of photo: already uploaded (`photoId`) or just picked (`file`). */
 type Item = {
   id: number | string;
-  url: string;
+  /** Absent on a picked photo until its renditions are encoded, null when one exists. */
+  url?: string | null;
+  /** The bytes the picker handed over. Kept for EXIF, and only ever read from disk. */
   file?: File;
+  /** What gets uploaded. Absent while the worker is still on it. */
+  prepared?: Prepared;
   photoId?: number;
   thumb_url?: string | null;
+  display_url?: string | null;
   width?: number | null;
   height?: number | null;
 };
@@ -41,9 +47,18 @@ const notice = ref("");
 const current = computed(() => items.value[index.value]);
 /** Only photos have a byte count to report; a text-only save still spins, just not on one. */
 const hasFiles = computed(() => items.value.some((item) => item.file));
+/** Saving now would upload every photo except the ones still being encoded. */
+const preparing = computed(() => items.value.some((item) => item.file && !item.prepared));
+
+/** Object URLs belong to picked items only; a saved photo's are presigned bucket URLs. */
+function revoke(item: Item) {
+  if (!item.file) return;
+  if (item.url) URL.revokeObjectURL(item.url);
+  if (item.thumb_url) URL.revokeObjectURL(item.thumb_url);
+}
 
 function revokePicked() {
-  for (const item of items.value) if (item.file) URL.revokeObjectURL(item.url);
+  for (const item of items.value) revoke(item);
 }
 
 /** (Re)fills the form from the post being edited, or empties it for a new one. */
@@ -59,14 +74,38 @@ function reset() {
 
 watch(() => props.post?.id, reset, { immediate: true });
 
+/**
+ * A picked photo is never rendered from its own file: an <img> pointed at a 12MP original
+ * costs ~50MB of decoded bitmap to show at 390px wide, and twenty of them is what makes
+ * iOS drop the tab. So the renditions are encoded here, on pick, and the preview shows
+ * the same 1600px copy the feed will — the original's bytes stay on disk until the PUT.
+ * It also means the upload has nothing left to do but send what's already been previewed.
+ */
 function add(event: Event) {
   const input = event.target as HTMLInputElement;
   for (const file of input.files ?? []) {
-    items.value.push({
-      file,
-      id: crypto.randomUUID(),
-      url: URL.createObjectURL(file),
-    });
+    const id = crypto.randomUUID();
+    items.value.push({ file, id });
+    prepareInWorker(file)
+      .then((prepared) => {
+        // Found by id, not captured: the list holds reactive proxies, and the photo may
+        // have been removed while the worker was on it.
+        const item = items.value.find((i) => i.id === id);
+        if (!item) return;
+        item.height = prepared.height;
+        // Blobs have no business being proxied; nothing renders off their contents.
+        item.prepared = markRaw(prepared);
+        item.thumb_url = prepared.thumb ? URL.createObjectURL(prepared.thumb) : null;
+        item.width = prepared.width;
+        // No display rendition means the photo was already small enough to render as-is.
+        item.url = URL.createObjectURL(prepared.display ?? prepared.file);
+      })
+      .catch(() => {
+        // Unreadable by this browser — a .heic on desktop Chrome, say. Better said now
+        // than as "1 photo failed to upload" after the post is already saved.
+        items.value = items.value.filter((i) => i.id !== id);
+        error.value = `${file.name} isn't an image this browser can read.`;
+      });
   }
   // Reset so picking the same file twice in a row still fires a change event.
   input.value = "";
@@ -75,7 +114,7 @@ function add(event: Event) {
 function remove(at: number) {
   const [gone] = items.value.splice(at, 1);
   if (!gone) return;
-  if (gone.file) URL.revokeObjectURL(gone.url);
+  revoke(gone);
   if (gone.photoId) removed.value.push(gone.photoId);
 }
 
@@ -103,11 +142,11 @@ async function submit() {
       is_private: isPrivate.value,
       post_date: postDate.value,
     };
-    const files = items.value.map((item) => item.file).filter((file) => file !== undefined);
+    const photos = items.value.map((item) => item.prepared).filter((p) => p !== undefined);
     const onProgress = (fraction: number) => (progress.value = fraction);
     const { failed, id } = props.post
-      ? await savePost(props.post, draft, files, removed.value, onProgress)
-      : await createPost(draft, files, onProgress);
+      ? await savePost(props.post, draft, photos, removed.value, onProgress)
+      : await createPost(draft, photos, onProgress);
     // Either way the form no longer matches the server: an edit is now the fetched
     // post, a new post is a blank slate.
     reset();
@@ -174,7 +213,7 @@ onBeforeUnmount(revokePicked);
             :aria-label="`Show photo ${i + 1}`"
             @click="index = i"
           >
-            <img :src="item.thumb_url ?? item.url" alt="" />
+            <img :src="item.thumb_url ?? item.display_url ?? item.url ?? undefined" alt="" />
           </button>
         </li>
         <li>
@@ -238,9 +277,9 @@ onBeforeUnmount(revokePicked);
         <button
           class="button button-primary compose__submit"
           type="submit"
-          :disabled="submitting || (items.length === 0 && !body.trim())"
+          :disabled="submitting || preparing || (items.length === 0 && !body.trim())"
         >
-          {{ submitting ? "Saving…" : post ? "Save" : "Post" }}
+          {{ submitting ? "Saving…" : preparing ? "Preparing…" : post ? "Save" : "Post" }}
         </button>
       </div>
     </form>

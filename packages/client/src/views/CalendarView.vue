@@ -30,7 +30,9 @@ function cells(month: string) {
       n: i + 1,
       // Only the 1st is placed; it carries the month's weekday offset and the rest flow after.
       start: i === 0 ? first.getDay() + 1 : undefined,
-      url: photo ? (photo.thumb_url ?? photo.url) : null,
+      // Tiles are ~80px, so the thumb is the right size; the others are only fallbacks
+      // for rows that never got one, cheapest first.
+      url: photo ? (photo.thumb_url ?? photo.display_url ?? photo.url) : null,
     };
   });
 }

@@ -55,7 +55,7 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
   <article
     ref="card"
     class="post"
-    :class="{ 'post--clickable': !detail, 'post--detail': detail }"
+    :class="{ 'post--clickable': !detail }"
     v-bind="cardAttrs"
   >
     <header class="post__header">
@@ -111,17 +111,14 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
       </span>
 
       <details v-if="showEdit" ref="menu" class="post__menu">
-        <summary class="button-bare action" aria-label="Post options">
-          More
-          <AppIcon name="moreVertical" :size="20" />
+        <summary class="button" aria-label="Post options">
+          <AppIcon name="moreVertical" :size="24" />
         </summary>
         <div class="post__menu-panel">
           <button class="button-bare post__menu-item" type="button" @click="emit('edit')">
-            <AppIcon name="pencil" :size="18" />
             Edit
           </button>
           <button class="button-bare post__menu-item" type="button" @click="emit('delete')">
-            <AppIcon name="trash" :size="18" />
             Delete
           </button>
         </div>
@@ -131,24 +128,13 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
 </template>
 
 <style scoped>
+/* No content-visibility here on purpose. It skips style/layout/paint for offscreen cards,
+   which is nothing on a card of ~15 nodes, and it does *not* skip the image decode that
+   actually costs memory — that's what the src gate in useLoadNear is for. What it did do
+   was size every unseen card to a 400px intrinsic width (overflowing a 390px phone),
+   defeat native lazy loading, and reset each carousel's scroll on restore. */
 .post {
-  /* Skip style/layout/paint for cards that are offscreen. `auto` in the intrinsic size
-     means "reuse the size you last measured", so the scrollbar stays honest.
-     Two axes, not one: a single length applies to both, which gave every not-yet-seen
-     card a 400px intrinsic *width*. The feed's grid column is `auto`, so it sized to
-     that max-content and the page came out ~10px wider than a 390px phone until enough
-     cards had been measured for real. `none` leaves the width to the column. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 400px;
   border-radius: var(--radius);
-}
-
-/* The modal only ever shows one post, so there's nothing to skip rendering for —
-   and the containment that skip needs also traps the post menu's dropdown behind
-   whatever comes after it (comments, composer). */
-.post--detail {
-  content-visibility: visible;
-  contain: none;
 }
 
 .post__header {

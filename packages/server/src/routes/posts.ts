@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { deletePost } from "../content.ts";
+import { deletePost, photoKeys } from "../content.ts";
 import type { Db } from "../db.ts";
 import { canEdit, canSee, feedWhere, visiblePost } from "../perms.ts";
 import { type S3, s3 } from "../s3.ts";
@@ -65,8 +65,13 @@ async function hydrate(db: Db, storage: S3, rows: PostRow[], user: User) {
           [
             p.id,
             {
+              display_url: p.display_key ? await storage.readUrl(p.display_key) : null,
               thumb_url: p.thumb_key ? await storage.readUrl(p.thumb_key) : null,
-              url: await storage.readUrl(p.storage_key),
+              // Nothing renders the original once there's a rendition to render instead,
+              // and each of these is an HMAC here plus ~700 bytes of response — three per
+              // photo across a 20-post page adds up in both. Photos with no rendition
+              // (too small to need one, or uploaded before they existed) still get theirs.
+              url: p.display_key ? null : await storage.readUrl(p.storage_key),
             },
           ] as const,
       ),
@@ -125,17 +130,22 @@ export function postRoutes(app: Hono<AppEnv>) {
       limit,
     );
     const last = rows.at(-1);
+    // The calendar pages backwards a month at a time and has no cursor to run out of, so
+    // it gets the floor instead: the oldest date it could ever reach. It's a scan of every
+    // post, and only the calendar (which always asks by date range) reads it — the feed's
+    // cursor pages have no business paying for it.
+    const oldest =
+      from || to
+        ? ((
+            await c.env.db.first<{ d: string | null }>(
+              `SELECT MIN(p.post_date) AS d FROM posts p WHERE ${["p.published_at IS NOT NULL", visible].join(" AND ")}`,
+              ...visibleParams,
+            )
+          )?.d ?? null)
+        : null;
     return c.json({
       cursor: last && rows.length === limit ? cursorOf(last) : null,
-      // The calendar pages backwards a month at a time and has no cursor to run out
-      // of, so it gets the floor instead: the oldest date it could ever reach.
-      oldest:
-        (
-          await c.env.db.first<{ d: string | null }>(
-            `SELECT MIN(p.post_date) AS d FROM posts p WHERE ${["p.published_at IS NOT NULL", visible].join(" AND ")}`,
-            ...visibleParams,
-          )
-        )?.d ?? null,
+      oldest,
       posts: await hydrate(c.env.db, s3(c.env), rows, user),
     });
   });
@@ -213,7 +223,13 @@ export function postRoutes(app: Hono<AppEnv>) {
     if (!post) return c.json({ error: "Not found" }, 404);
     const items =
       await c.req.json<
-        { contentType?: string; thumb?: boolean; width?: number; height?: number }[]
+        {
+          contentType?: string;
+          thumb?: boolean;
+          display?: string | null;
+          width?: number;
+          height?: number;
+        }[]
       >();
     if (!Array.isArray(items) || items.length === 0) return c.json({ error: "Empty request" }, 400);
     if (items.some((i) => !i.contentType || !EXT[i.contentType])) {
@@ -237,16 +253,22 @@ export function postRoutes(app: Hono<AppEnv>) {
       const base = `posts/${post.id}/${crypto.randomUUID()}`;
       const key = `${base}.${EXT[item.contentType as string]}`;
       const thumbKey = item.thumb ? `${base}.thumb.webp` : null;
+      // The client sends the rendition's content type, not a flag, so a canvas that fell
+      // back to JPEG doesn't leave a .webp key holding JPEG bytes.
+      const displayExt = item.display ? EXT[item.display] : undefined;
+      const displayKey = displayExt ? `${base}.display.${displayExt}` : null;
       const { id } = await c.env.db.run(
-        "INSERT INTO post_photos (post_id, storage_key, thumb_key, sort_order, width, height) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO post_photos (post_id, storage_key, thumb_key, display_key, sort_order, width, height) VALUES (?, ?, ?, ?, ?, ?, ?)",
         post.id,
         key,
         thumbKey,
+        displayKey,
         order++,
         dim(item.width),
         dim(item.height),
       );
       photos.push({
+        displayUploadUrl: displayKey ? await storage.uploadUrl(displayKey) : null,
         id,
         thumbUploadUrl: thumbKey ? await storage.uploadUrl(thumbKey) : null,
         uploadUrl: await storage.uploadUrl(key),
@@ -266,8 +288,7 @@ export function postRoutes(app: Hono<AppEnv>) {
     );
     if (!photo) return c.json({ error: "Not found" }, 404);
     const storage = s3(c.env);
-    await storage.delete(photo.storage_key);
-    if (photo.thumb_key) await storage.delete(photo.thumb_key);
+    await Promise.all(photoKeys(photo).map((key) => storage.delete(key)));
     await c.env.db.run("DELETE FROM post_photos WHERE id = ?", photo.id);
     return c.json({ ok: true });
   });

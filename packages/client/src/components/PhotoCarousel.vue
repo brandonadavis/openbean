@@ -5,9 +5,12 @@ import AppIcon from "./AppIcon.vue";
 /** The API's PhotoView shape, loosened so the editor can feed it freshly picked files too. */
 export type CarouselImage = {
   id: number | string;
-  url: string;
+  /** The original — null when there's a rendition to use, absent while one is encoding. */
+  url?: string | null;
   /** 180px copy, painted under the photo as a placeholder until the full one arrives. */
   thumb_url?: string | null;
+  /** 1600px copy — what we actually render. Absent (editor previews, old rows) falls back. */
+  display_url?: string | null;
   width?: number | null;
   height?: number | null;
 };
@@ -27,6 +30,10 @@ const multiple = computed(() => props.images.length > 1);
  * swipes a card at all. Once someone actually interacts with this post (swipes/arrows
  * here, or it's open in the detail view), the rest of the album is worth fetching too:
  * they're now looking at it, not just scrolling past.
+ *
+ * A swipe counts from its first pixels, not from the snap it eventually lands on: that's a
+ * few hundred ms of headstart on the request, so slide 2 has a chance of being decoded by
+ * the time it arrives instead of starting its fetch there.
  */
 const interacted = ref(false);
 const engaged = computed(() => props.detail || interacted.value);
@@ -49,20 +56,69 @@ const ratio = computed(() => {
 
 /**
  * The thumbnail is the slide's background rather than a second <img>: it needs no load
- * or error handling (a thumb that 404s simply never paints), it survives the src being
- * dropped offscreen, and the photo covers it as soon as it decodes.
+ * or error handling (a thumb that 404s simply never paints), and the photo covers it as
+ * soon as it decodes.
+ *
+ * Gated on the same `load` as the photo, because it wins that race anyway — ~6KB against
+ * ~450KB — so a card scrolling back in still paints the placeholder well before the photo,
+ * and more so the slower the connection. Ungated it was the largest thing the feed held:
+ * cards never unmount, so every thumb ever rendered stayed bound for the session, and past
+ * a few pages of scrolling that outweighed the photos it was standing in for.
  */
 const slideStyle = (image: CarouselImage) => ({
-  backgroundImage: image.thumb_url ? `url("${image.thumb_url}")` : undefined,
+  backgroundImage: props.load && image.thumb_url ? `url("${image.thumb_url}")` : undefined,
 });
+
+/**
+ * A 1x1 transparent GIF, and not "": an empty src is a *valid relative URL*, so it
+ * resolves against the document base and the browser fetches index.html and tries to
+ * decode the page as an image. One wasted request per photo released.
+ */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/**
+ * Detach the image on teardown instead of waiting for the collector.
+ *
+ * Removing the node takes it out of the render tree, but the element's image loader stays
+ * a client of WebKit's cached image until the JS wrapper is garbage collected — and that
+ * is not prompt. Until it happens the decoded bitmap is still a *live* resource, which
+ * means it is not even a candidate for eviction, which is the whole point of releasing it.
+ * Assigning a src runs the loader's update synchronously: the old image drops to dead and
+ * becomes evictable now, under the memory pressure that actually matters, and any decode
+ * still in flight for it is abandoned rather than landing on a torn-down element.
+ *
+ * No object-URL revoking here: the feed never holds a blob: URL, and the editor, which
+ * does, owns its own (`revoke()` in PostEditor.vue). An element can unmount while the app
+ * still has the URL in state, so revoking from the view would kill previews that are
+ * about to render again.
+ */
+const vRelease = {
+  beforeUnmount: (el: HTMLImageElement) => {
+    el.src = BLANK;
+  },
+};
 
 function onScroll() {
   const el = track.value;
-  // A card the feed has skipped (content-visibility: auto) still gets scroll events as
-  // its track is torn down and restored, but its width is 0 while unlaid-out — and the
-  // NaN index that falls out of the division makes every slide non-current.
+  // A track that isn't laid out yet has width 0, and the NaN index that falls out of the
+  // division makes every slide non-current.
   if (!el?.clientWidth) return;
-  index.value = slideAt(el);
+  // This track is the only thing on the card that scrolls sideways, so a scroll here is a
+  // drag in progress — finger or trackpad, and long before it settles on a slide. That is
+  // engagement, whether or not it goes far enough to change the index at all.
+  //
+  // Resting between slides is what separates it from the resets this handler also sees
+  // (a relayout snapping scrollLeft back): those land *on* the current slide's offset,
+  // and taking one for a swipe is what quietly loads a 20-photo album nobody asked to
+  // see. The couple of pixels of slack are for sub-pixel slide widths, where the resting
+  // offset isn't exactly the integer this computes.
+  if (Math.abs(el.scrollLeft - index.value * el.clientWidth) > 2) {
+    interacted.value = true;
+  }
+
+  const to = slideAt(el);
+  if (to === index.value) return;
+  index.value = to;
   interacted.value = true;
 }
 
@@ -97,17 +153,26 @@ watch(
         class="carousel__slide"
         :style="slideStyle(image)"
       >
-        <!-- src is the only gate, and it is absent (not src="", which resolves to the
-             page URL and refetches the document) until the photo is wanted. `load` is the
-             card's own observer — three viewports, so the feed loads a post's first photo
-             as it comes up; the rest of the album waits for engagement. No `loading`
-             attribute: native lazy loading is a second, opaque gate over a working one,
-             and inside a content-visibility-skipped card the browser sees an empty box,
-             declines, and never reconsiders — the card sits on its thumbnail for good. -->
+        <!-- The whole element is the gate, not its src. Removing the src *attribute* does
+             not reliably drop the decoded bitmap in WebKit — it keeps painting the last
+             frame, which both defeats the point of unloading (the memory stays held, the
+             feed grows until iOS starts corrupting tiles) and leaves a stale image on
+             screen under the next one. Destroying the element is unambiguous in every
+             engine. The slide's thumbnail background is the placeholder meanwhile.
+             `load` is the card's own observer — three viewports, so the feed loads a post's
+             first photo as it comes up, the rest of the album waits for engagement, and all
+             of it is dropped again once the card is well clear. No `loading` attribute:
+             native lazy loading is a second, opaque gate over a working one. -->
+        <!-- Keyed on the src so a URL change replaces the element instead of mutating it.
+             Presigned URLs rotate on the 24h signing window, so a card sitting on screen
+             through a refresh gets a new src patched onto a live element — the same
+             in-place mutation, on every photo at once. -->
         <img
-          :src="load && (engaged || i === index) ? image.url : undefined"
+          v-if="load && (engaged || i === index)"
+          v-release
+          :key="image.display_url ?? image.url ?? ''"
+          :src="image.display_url ?? image.url ?? undefined"
           :alt="alt"
-          decoding="async"
         />
         <slot name="overlay" :image="image" :index="i" />
       </div>
@@ -141,6 +206,8 @@ watch(
 .carousel {
   position: relative;
   background: var(--color-surface);
+  margin: 16px;
+  margin-bottom: 0;
 }
 
 .carousel__track {
@@ -152,8 +219,9 @@ watch(
      stored before width/height were captured. */
   aspect-ratio: 1;
   /* Keep a sideways flick off the browser's back gesture. */
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: none;
   scrollbar-width: none;
+  border-radius: 20px;
 }
 
 /* Snap only when there is something to snap between — a single-photo card has no

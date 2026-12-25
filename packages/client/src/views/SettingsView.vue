@@ -5,8 +5,8 @@ import { useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
 import { day } from "../format.ts";
-import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
+import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 
 const router = useRouter();
 
