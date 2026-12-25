@@ -1,5 +1,6 @@
+import type { Context } from "hono";
 import type { Db } from "./db.ts";
-import type { Post, User } from "./types.ts";
+import type { AppEnv, Post, User } from "./types.ts";
 
 export const isAdmin = (u: User) => u.role === "admin";
 
@@ -26,4 +27,10 @@ export async function visiblePost(
 ): Promise<Post | null> {
   const post = await db.first<Post>("SELECT * FROM posts WHERE id = ?", id);
   return post && canSee(post, u) ? post : null;
+}
+
+/** 404 (not 403) for posts the caller can't see, so the two are indistinguishable. */
+export async function editablePost(c: Context<AppEnv>) {
+  const post = await visiblePost(c.env.db, c.req.param("id"), c.get("user"));
+  return post && canEdit(post, c.get("user")) ? post : null;
 }

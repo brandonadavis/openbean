@@ -1,14 +1,14 @@
 /**
  * Row shapes shared between the server (DB results) and the client (API responses).
- * No build step — both sides consume this .ts file directly (Node's native TS support,
- * wrangler's esbuild, and Vite's esbuild all strip types from source on the fly).
+ * No build step — both sides consume this .ts file directly (Node's native TS support
+ * and Vite's esbuild both strip types from source on the fly).
  */
 
 export type Role = "admin" | "member" | "disabled";
 
 export type User = {
   id: number;
-  google_sub: string;
+  immich_user_id: string;
   name: string;
   email: string;
   avatar_url: string | null;
@@ -30,18 +30,20 @@ export type Post = {
   updated_at: string | null;
 };
 
-export type Photo = {
+export type MediaType = "image" | "video";
+
+export type Media = {
   id: number;
   post_id: number;
-  storage_key: string;
-  /** 180px-wide WebP copy, or null when the client could not produce one. */
-  thumb_key: string | null;
-  /** 1600px-wide WebP copy — what the app renders. Null means render the original. */
-  display_key: string | null;
+  asset_id: string;
+  type: MediaType;
   sort_order: number;
-  /** Intrinsic size of the original; null for rows uploaded before it was captured. */
+  ready: number;
   width: number | null;
   height: number | null;
+  duration_ms: number | null;
+  checksum: string | null;
+  created_at: string;
 };
 
 export type Comment = {
@@ -57,6 +59,8 @@ export type Comment = {
 export type Invite = {
   id: number;
   code: string;
+  email: string;
+  name: string;
   created_by: number;
   redeemed_by: number | null;
   redeemed_at: string | null;
@@ -64,27 +68,36 @@ export type Invite = {
   created_at: string;
 };
 
+/** Someone a post can be tagged with. Not a User — most of them are too young for one. */
+export type Person = { id: number; name: string; sort_order: number };
+
 /** The `author` shape every API response attaches in place of a bare author_id. */
 export type Author = { id: number; name: string; avatar_url: string | null };
 
-/** A photo as returned to clients: the storage key replaced with a presigned read URL. */
+/** A photo or video as returned to clients. Every URL is same-origin and permanent. */
 export type PhotoView = {
   id: number;
+  type: MediaType;
   sort_order: number;
-  /**
-   * The original, full resolution — and null whenever `display_url` is set, because
-   * nothing renders it and signing it costs a round of crypto and ~700 bytes a photo.
-   * Serving originals for download means a route of its own, not this field.
-   */
-  url: string | null;
+  /** False while Immich is still making thumbnails; the image URLs are null until then. */
+  ready: boolean;
+  /** ~360px, for placeholders and the calendar. */
   thumb_url: string | null;
+  /** ~1440px — what the app renders, and a video's poster frame. */
   display_url: string | null;
-  /** Intrinsic size of the original, which is also every rendition's aspect ratio. */
+  /** Set for videos only. */
+  video_url: string | null;
   width: number | null;
   height: number | null;
+  duration_ms: number | null;
 };
 
-export type PostView = Post & { author: Author; liked_by_me: boolean; photos: PhotoView[] };
+export type PostView = Post & {
+  author: Author;
+  liked_by_me: boolean;
+  people: Pick<Person, "id" | "name">[];
+  photos: PhotoView[];
+};
 export type CommentView = Comment & { author: Author; liked_by_me: boolean };
 /** `prev_id`/`next_id` walk the feed order: prev is older, next is newer. */
 export type PostDetail = PostView & {

@@ -1,21 +1,17 @@
-import type { Comment, Photo, Post, User } from "@openbean/shared";
+import type { Comment, Invite, Media, MediaType, Person, Post, User } from "@openbean/shared";
 import type { Db } from "./db.ts";
+import type { Immich } from "./immich.ts";
 
-export type { Comment, Photo, Post, User };
+export type { Comment, Invite, Media, MediaType, Person, Post, User };
 
 export type Bindings = {
   db: Db;
+  immich: Immich;
   APP_ORIGIN: string;
   JWT_SECRET: string;
-  GOOGLE_OAUTH_CLIENT_ID: string;
-  GOOGLE_OAUTH_CLIENT_SECRET: string;
   BOOTSTRAP_ADMIN_EMAIL?: string;
-  S3_ENDPOINT: string;
-  S3_BUCKET: string;
-  S3_REGION?: string;
-  S3_ACCESS_KEY_ID: string;
-  S3_SECRET_ACCESS_KEY: string;
-  MAX_PHOTOS_PER_POST?: string;
+  MAX_MEDIA_PER_POST?: string;
+  MAX_UPLOAD_MB?: string;
 };
 
 /** `user` is set by the session middleware, which 401s every non-/api/auth route without one. */

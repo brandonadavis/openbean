@@ -1,37 +1,28 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { SignJWT } from "jose";
 import { app } from "../src/app.ts";
-import { sqlite } from "../src/db-node.ts";
+import { sqlite } from "../src/db.ts";
+import { immich } from "../src/immich.ts";
 import type { Bindings, User } from "../src/types.ts";
+import { fakeImmich } from "./fake-immich.ts";
 
+const fake = fakeImmich();
+const { state } = fake;
 const env = {
   APP_ORIGIN: "http://localhost",
-  // Read the directory rather than listing files, so a new migration is covered by
-  // the suite the moment it lands instead of silently sitting out.
-  db: sqlite(
-    ":memory:",
-    readdirSync("migrations")
-      .filter((f) => f.endsWith(".sql"))
-      .sort()
-      .map((f) => join("migrations", f)),
-  ),
+  BOOTSTRAP_ADMIN_EMAIL: "Boss@example.com",
+  db: sqlite(":memory:", "migrations"),
   JWT_SECRET: "test-secret",
-  S3_ACCESS_KEY_ID: "key",
-  S3_BUCKET: "bucket",
-  S3_ENDPOINT: "https://s3.example.com",
-  S3_REGION: "auto",
-  S3_SECRET_ACCESS_KEY: "secret",
-} as unknown as Bindings;
+  MAX_UPLOAD_MB: "1",
+} as Bindings;
 
 const users: Record<string, User> = {};
 const cookies: Record<string, string> = {};
 
 async function seed(name: string, role: "admin" | "member" | "disabled", priv = 0) {
   const { id } = await env.db.run(
-    `INSERT INTO users (google_sub, name, email, role, has_private_feed_access, created_at)
+    `INSERT INTO users (immich_user_id, name, email, role, has_private_feed_access, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
     name,
     name,
@@ -65,17 +56,42 @@ const call = (as: string | null, path: string, init: RequestInit = {}) =>
 // biome-ignore lint/suspicious/noExplicitAny: test assertions poke at loosely typed JSON
 const json = async (res: Response): Promise<any> => res.json();
 
-// Photo uploads hit the bucket; the test only cares that we mint a signed URL.
-const realFetch = globalThis.fetch;
 before(async () => {
-  globalThis.fetch = (async () => new Response(null, { status: 204 })) as typeof fetch;
+  env.immich = immich({ adminKey: "admin-key", familyKey: "family-key", url: await fake.listen() });
   await seed("ada", "admin");
   await seed("bob", "member");
   await seed("cid", "member", 1);
 });
-after(() => {
-  globalThis.fetch = realFetch;
-});
+after(() => fake.close());
+
+/** Every byte value, so a multipart body that mangled anything would show it. */
+const bytes = (seed: string, size = 1000) =>
+  Buffer.concat([
+    Buffer.from(`${seed}\r\n--`),
+    Buffer.alloc(size, Buffer.from([...Array(256).keys()])),
+  ]);
+
+const newPost = async (as: string, body: object = {}) => {
+  const post = await json(
+    await call(as, "/api/posts", { body: JSON.stringify(body), method: "POST" }),
+  );
+  await call(as, `/api/posts/${post.id}/publish`, { method: "POST" });
+  return post.id as number;
+};
+
+const upload = (
+  as: string,
+  post: number,
+  body: Buffer | ReadableStream,
+  name = "a.jpg",
+  type = "image/jpeg",
+) =>
+  call(as, `/api/posts/${post}/media`, {
+    body,
+    duplex: "half",
+    headers: { "content-type": type, "x-filename": encodeURIComponent(name) },
+    method: "POST",
+  } as RequestInit);
 
 test("unauthenticated requests are rejected", async () => {
   assert.equal((await call(null, "/api/posts")).status, 401);
@@ -173,74 +189,233 @@ test("comment and like counters stay in step", async () => {
   assert.equal(detail.comments.length, 0);
 });
 
-test("photos get presigned upload URLs and delete cleanly", async () => {
-  const post = await json(
-    await call("bob", "/api/posts", { body: JSON.stringify({ body: "pics" }), method: "POST" }),
+test("an upload reaches Immich intact and is readable by whoever sees the post", async () => {
+  const id = await newPost("bob", { is_private: true });
+  const original = bytes("intact");
+  const res = await upload("bob", id, original, '../Été "1"\r\n.JPEG');
+  assert.equal(res.status, 201);
+
+  const [asset] = [...state.assets.values()].slice(-1);
+  assert.deepEqual(asset.bytes, original);
+  assert.equal(asset.fields.filename, 'Été "1".jpg');
+  assert.match(asset.fields.fileCreatedAt, /^\d{4}-.*Z$/);
+
+  const [photo] = (await json(await call("bob", `/api/posts/${id}`))).photos;
+  assert.deepEqual([photo.ready, photo.width, photo.type], [true, 1280, "image"]);
+  const image = await call("bob", photo.display_url);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), original);
+  assert.match(image.headers.get("cache-control") ?? "", /^private,.*immutable/);
+  assert.equal(image.headers.get("x-internal"), null);
+  const etag = image.headers.get("etag") ?? "";
+  const again = await call("bob", photo.display_url, { headers: { "if-none-match": etag } });
+  assert.equal(again.status, 304);
+
+  // The media is exactly as private as the post.
+  await seed("fay", "member");
+  assert.equal((await call("fay", photo.thumb_url)).status, 404);
+  assert.equal((await call(null, photo.thumb_url)).status, 401);
+  assert.equal((await call("cid", photo.thumb_url)).status, 200);
+  assert.equal((await call("bob", `/api/media/${photo.id}/original`)).status, 404);
+  assert.equal((await call("bob", `/api/media/${photo.id}/video`)).status, 404);
+});
+
+test("videos stream in ranges", async () => {
+  const id = await newPost("bob");
+  const original = bytes("video");
+  await upload("bob", id, original, "clip.mov", "video/quicktime");
+  const [video] = (await json(await call("bob", `/api/posts/${id}`))).photos;
+  assert.deepEqual([video.type, video.duration_ms], ["video", 65_000]);
+
+  const part = await call("bob", video.video_url, { headers: { range: "bytes=10-19" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), `bytes 10-19/${original.length}`);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), original.subarray(10, 20));
+  const past = await call("bob", video.video_url, { headers: { range: "bytes=999999-" } });
+  assert.equal(past.status, 416);
+});
+
+test("media is pending until Immich has processed it, and survives Immich being down", async () => {
+  const id = await newPost("bob");
+  state.processing = true;
+  await upload("bob", id, bytes("slow"));
+  const read = async () => (await json(await call("bob", `/api/posts/${id}`))).photos[0];
+  assert.deepEqual([(await read()).ready, (await read()).display_url], [false, null]);
+  state.processing = false;
+  state.down = true;
+  assert.equal((await read()).ready, false);
+  state.down = false;
+  const { display_url, ready } = await read();
+  assert.equal(ready, true);
+
+  state.down = true;
+  const gone = await call("bob", display_url);
+  assert.deepEqual([gone.status, gone.headers.get("cache-control")], [502, "no-store"]);
+  assert.equal((await upload("bob", id, bytes("while down"))).status, 502);
+  state.down = false;
+  assert.equal((await json(await call("bob", `/api/posts/${id}`))).photos.length, 1);
+});
+
+test("bad uploads are refused and leave nothing behind", async () => {
+  const id = await newPost("bob");
+  const assets = state.assets.size;
+  assert.equal((await upload("cid", id, bytes("x"))).status, 404);
+  assert.equal((await upload("bob", id, bytes("x"), "a.svg", "image/svg+xml")).status, 400);
+  assert.equal((await upload("bob", id, bytes("x"), "a.pdf", "application/pdf")).status, 400);
+
+  // A streamed body has no Content-Length, so only counting the bytes catches this one.
+  const endless = new ReadableStream({
+    pull: (controller) => controller.enqueue(new Uint8Array(100_000)),
+  });
+  assert.equal((await upload("bob", id, endless)).status, 413);
+
+  const dropped = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(1000));
+      controller.error(new Error("connection lost"));
+    },
+  });
+  assert.equal((await upload("bob", id, dropped)).status, 502);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(state.aborted >= 1, "Immich saw the uploads die");
+  assert.equal(state.assets.size, assets);
+  assert.equal((await json(await call("bob", `/api/posts/${id}`))).photos.length, 0);
+
+  // Desktop browsers send no type for .heic, so the name has to do.
+  assert.equal((await upload("bob", id, bytes("heic"), "IMG_1.HEIC", "")).status, 201);
+});
+
+test("a photo shared by two posts is trashed with the last of them, and restored on reuse", async () => {
+  const [one, two] = [await newPost("bob"), await newPost("bob")];
+  const same = bytes("shared");
+  await upload("bob", one, same);
+  await upload("bob", two, same);
+  await upload("bob", two, same); // twice in one post is still one photo
+  const asset = [...state.assets.values()].at(-1);
+  assert.ok(asset);
+
+  await call("bob", `/api/posts/${one}`, { method: "DELETE" });
+  assert.equal(asset.trashed, false);
+  const { photos } = await json(await call("bob", `/api/posts/${two}`));
+  assert.equal(photos.length, 1);
+  await call("bob", `/api/posts/${two}/media/${photos[0].id}`, { method: "DELETE" });
+  assert.equal(asset.trashed, true);
+
+  await upload("bob", two, same);
+  assert.equal(asset.trashed, false);
+});
+
+test("posts are tagged with people and filtered by them", async () => {
+  assert.equal(
+    (await call("bob", "/api/people", { body: '{"name":"Mia"}', method: "POST" })).status,
+    403,
   );
-  const { photos } = await json(
-    await call("bob", `/api/posts/${post.id}/photos`, {
-      body: JSON.stringify([
-        {
-          contentType: "image/jpeg",
-          display: "image/webp",
-          height: 3000,
-          thumb: true,
-          width: 4000,
-        },
-      ]),
+  const add = async (name: string) =>
+    call("ada", "/api/people", { body: JSON.stringify({ name }), method: "POST" });
+  await add("Mia");
+  const [mia, leo] = await json(await add("Leo"));
+  assert.equal((await add("mia")).status, 409);
+
+  const both = await newPost("bob", {
+    person_ids: [mia.id, leo.id, 9999],
+    post_date: "2020-01-01",
+  });
+  await newPost("bob", { person_ids: [leo.id], post_date: "2020-01-02" });
+  const newer = await newPost("bob", { person_ids: [mia.id], post_date: "2020-01-03" });
+
+  const feed = await json(await call("bob", `/api/posts?person=${mia.id}`));
+  assert.deepEqual(
+    feed.posts.map((p: { id: number }) => p.id),
+    [newer, both],
+  );
+  // Paging through the modal stays inside the filter.
+  const detail = await json(await call("bob", `/api/posts/${both}?person=${mia.id}`));
+  assert.deepEqual([detail.next_id, detail.people.length], [newer, 2]);
+
+  await call("bob", `/api/posts/${both}`, { body: '{"person_ids":[]}', method: "PATCH" });
+  assert.deepEqual((await json(await call("bob", `/api/posts/${both}`))).people, []);
+  const order = await json(
+    await call("ada", "/api/people/order", {
+      body: JSON.stringify({ ids: [leo.id, mia.id] }),
+      method: "PUT",
+    }),
+  );
+  assert.equal(order[0].name, "Leo");
+  await call("ada", `/api/people/${mia.id}`, { method: "DELETE" });
+  assert.equal((await call("bob", `/api/posts/${newer}`)).status, 200);
+});
+
+/** Walks the redirects a browser would, and returns where it ends up and as whom. */
+async function signIn(email: string, invite = "", tamper = (location: string) => location) {
+  const start = await call(null, `/api/auth/google/login${invite && `?invite=${invite}`}`);
+  const location = start.headers.get("location") ?? "";
+  if (!location.includes("/callback")) return { location };
+  const cookie = start.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const back = new URL(tamper(location.replace("code=&", `code=${encodeURIComponent(email)}&`)));
+  const end = await call(null, back.pathname + back.search, { headers: { cookie } });
+  const session = end.headers.getSetCookie().find((c) => c.startsWith("session="));
+  const me = session
+    ? await json(await call(null, "/api/auth/me", { headers: { cookie: session.split(";")[0] } }))
+    : null;
+  return { location: end.headers.get("location"), me };
+}
+
+const invite = async (email: string) =>
+  json(
+    await call("ada", "/api/invites", {
+      body: JSON.stringify({ email, name: "Gran" }),
       method: "POST",
     }),
   );
-  assert.match(photos[0].uploadUrl, /X-Amz-Signature=[0-9a-f]{64}/);
-  assert.match(photos[0].thumbUploadUrl, /thumb\.webp\?.*X-Amz-Signature=/);
-  assert.match(photos[0].displayUploadUrl, /display\.webp\?.*X-Amz-Signature=/);
 
-  for (const contentType of ["application/pdf", "image/heic", "image/heif"]) {
-    assert.equal(
-      (
-        await call("bob", `/api/posts/${post.id}/photos`, {
-          body: JSON.stringify([{ contentType }]),
-          method: "POST",
-        })
-      ).status,
-      400,
-      `${contentType} must be rejected`,
-    );
+test("the bootstrap admin signs in without an invite; nobody else does", async () => {
+  state.accounts.set("boss@example.com", { id: "immich-boss", name: "Boss" });
+  state.accounts.set("immich-only@example.com", { id: "immich-only", name: "Other" });
+  assert.equal((await signIn("boss@example.com")).me.role, "admin");
+  assert.equal(state.logouts, 1);
+  // Signing in again finds the same member.
+  assert.equal((await signIn("boss@example.com")).me.immich_user_id, "immich-boss");
+
+  for (const email of ["immich-only@example.com", "stranger@example.com"]) {
+    assert.equal((await signIn(email)).location, "/?error=invite_required");
   }
+  const forged = await signIn("boss@example.com", "", (l) => l.replace("state=", "state=x"));
+  assert.equal(forged.location, "/?error=expired");
+  const cancelled = await signIn("boss@example.com", "", (l) => l.replace("code=", "error="));
+  assert.equal(cancelled.location, "/?error=cancelled");
+  // Leave ada the only admin, which a later test depends on.
+  await env.db.run("UPDATE users SET role = 'member' WHERE immich_user_id = 'immich-boss'");
+});
 
-  // No thumbnail requested: the row stores none and the view reports null.
-  const { photos: plain } = await json(
-    await call("bob", `/api/posts/${post.id}/photos`, {
-      body: JSON.stringify([{ contentType: "image/png" }]),
-      method: "POST",
-    }),
+test("an invite creates the Immich account and makes its owner a member, once", async () => {
+  const { code } = await invite("Gran@Example.com");
+  assert.equal(state.accounts.has("gran@example.com"), false);
+  const { me } = await signIn("gran@example.com", code);
+  assert.deepEqual([me.name, me.role], ["Gran", "member"]);
+  assert.equal((await signIn("gran@example.com", code)).location, "/?error=invite_invalid");
+
+  // Someone else's account doesn't get in on an invite that isn't theirs.
+  const other = await invite("uncle@example.com");
+  assert.equal(
+    (await signIn("immich-only@example.com", other.code)).location,
+    "/?error=invite_required",
   );
-  assert.equal(plain[0].thumbUploadUrl, null);
-  assert.equal(plain[0].displayUploadUrl, null);
+  await env.db.run("UPDATE invites SET expires_at = '2020-01-01' WHERE id = ?", other.id);
+  assert.equal((await signIn("uncle@example.com", other.code)).location, "/?error=invite_invalid");
+  assert.equal((await signIn("uncle@example.com")).location, "/?error=invite_required");
 
-  await call("bob", `/api/posts/${post.id}/publish`, { method: "POST" });
-  let detail = await json(await call("bob", `/api/posts/${post.id}`));
-  assert.match(detail.photos[0].thumb_url, /X-Amz-Signature=/);
-  assert.match(detail.photos[0].display_url, /display\.webp\?.*X-Amz-Signature=/);
-  // Nothing renders the original when there's a rendition, so it isn't signed at all.
-  assert.equal(detail.photos[0].url, null);
-  // The photo without one still gets the original, which is all it has to show.
-  assert.equal(detail.photos[1].display_url, null);
-  assert.match(detail.photos[1].url, /X-Amz-Signature=/);
-  assert.deepEqual([detail.photos[0].width, detail.photos[0].height], [4000, 3000]);
-  assert.equal(detail.photos[1].thumb_url, null);
-
-  await call("bob", `/api/posts/${post.id}/photos/${plain[0].id}`, { method: "DELETE" });
-
-  await call("bob", `/api/posts/${post.id}/photos/${photos[0].id}`, { method: "DELETE" });
-  detail = await json(await call("bob", `/api/posts/${post.id}`));
-  assert.equal(detail.photos.length, 0);
+  await env.db.run("UPDATE users SET role = 'disabled' WHERE id = ?", me.id);
+  assert.equal((await signIn("gran@example.com")).location, "/?error=account_disabled");
+  state.down = true;
+  assert.equal((await signIn("boss@example.com")).location, "/?error=unavailable");
+  state.down = false;
 });
 
 test("only admins manage invites and users", async () => {
   assert.equal((await call("bob", "/api/invites", { method: "POST" })).status, 403);
-  const invite = await json(await call("ada", "/api/invites", { method: "POST" }));
-  assert.match(invite.url, /\?invite=[0-9a-f]{16}$/);
+  assert.match((await invite("new@example.com")).code, /^[0-9a-f]{16}$/);
+  for (const email of ["nonsense", "bob@example.com"]) {
+    assert.ok((await invite(email)).error, `${email} can't be invited`);
+  }
   assert.equal(
     (
       await call("bob", `/api/users/${users.cid.id}`, {
