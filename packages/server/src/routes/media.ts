@@ -135,8 +135,8 @@ export function mediaRoutes(app: Hono<AppEnv>) {
       c.req.param("mediaId"),
       post.id,
     );
-    if (!media) return c.json({ error: "Not found" }, 404);
-    await trashUnused(c.env.db, c.env.immich, [media.asset_id]);
+    // Already gone counts as done, so an edit that was cut off partway can be retried.
+    if (media) await trashUnused(c.env.db, c.env.immich, [media.asset_id]);
     return c.json({ ok: true });
   });
 

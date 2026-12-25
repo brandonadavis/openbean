@@ -1,7 +1,6 @@
 import type { Comment, CommentView, Post, PostDetail, PostView } from "@openbean/shared";
 import { reactive } from "vue";
-import { api, uploadToBucket } from "../api.ts";
-import type { Prepared } from "../thumbnail.ts";
+import { api, uploadMedia } from "../api.ts";
 import { currentUser } from "./session.ts";
 
 /** A feed row upgraded in place by the detail fetch, so the extras are optional. */
@@ -31,6 +30,8 @@ export const feed = reactive({
   error: "",
   ids: [] as number[],
   loading: false,
+  /** Only posts tagged with this person; null for everyone. */
+  person: null as number | null,
 });
 
 /**
@@ -38,27 +39,39 @@ export const feed = reactive({
  * `loading` drives the on-screen indicator, so a background refresh leaves it alone.
  */
 let feedBusy = false;
+/** Bumped when the filter changes, so a page still in flight for the old one is dropped. */
+let feedVersion = 0;
 
-export async function loadMore() {
-  if (feedBusy || feed.done) return;
+/** `fresh` replaces the feed with page one; otherwise the next page is appended. */
+async function loadFeed(fresh: boolean) {
+  if (feedBusy) return;
+  const version = feedVersion;
   feedBusy = true;
-  feed.loading = true;
-  feed.error = "";
+  feed.loading = !fresh || feed.ids.length === 0;
+  if (!fresh) feed.error = "";
   try {
-    const query = feed.cursor ? `?cursor=${encodeURIComponent(feed.cursor)}` : "";
-    const page = await api.get<{ cursor: string | null; posts: PostView[] }>(`/posts${query}`);
-    for (const post of page.posts) {
-      cachePost(post);
-      if (!feed.ids.includes(post.id)) feed.ids.push(post.id);
-    }
+    const query = new URLSearchParams();
+    if (feed.person) query.set("person", String(feed.person));
+    if (!fresh && feed.cursor) query.set("cursor", feed.cursor);
+    const page = await api.get<{ cursor: string | null; posts: PostView[] }>(`/posts?${query}`);
+    if (version !== feedVersion) return;
+    const ids = page.posts.map((post) => cachePost(post).id);
+    feed.ids = fresh ? ids : [...new Set([...feed.ids, ...ids])];
     feed.cursor = page.cursor;
     feed.done = page.cursor === null;
+    feed.error = "";
   } catch (err) {
-    feed.error = (err as Error).message;
+    if (version === feedVersion) feed.error = (err as Error).message;
   } finally {
-    feed.loading = false;
-    feedBusy = false;
+    if (version === feedVersion) {
+      feed.loading = false;
+      feedBusy = false;
+    }
   }
+}
+
+export async function loadMore() {
+  if (!feed.done) await loadFeed(false);
 }
 
 /**
@@ -66,22 +79,19 @@ export async function loadMore() {
  * response lands, so a revisit re-reads the feed without blanking what's on screen —
  * and with rows already up there's nothing to wait for, so no indicator either.
  */
-export async function refreshFeed() {
-  if (feedBusy) return;
-  feedBusy = true;
-  feed.loading = feed.ids.length === 0;
-  try {
-    const page = await api.get<{ cursor: string | null; posts: PostView[] }>("/posts");
-    feed.ids = page.posts.map((post) => cachePost(post).id);
-    feed.cursor = page.cursor;
-    feed.done = page.cursor === null;
-    feed.error = "";
-  } catch (err) {
-    feed.error = (err as Error).message;
-  } finally {
-    feed.loading = false;
+export const refreshFeed = () => loadFeed(true);
+
+/** Shows the feed for one person, or everyone. Unlike a refresh, the old rows go at once. */
+export async function showFeed(person: number | null) {
+  if (person !== feed.person) {
+    feedVersion += 1;
     feedBusy = false;
+    feed.person = person;
+    feed.ids = [];
+    feed.cursor = null;
+    feed.done = false;
   }
+  await refreshFeed();
 }
 
 /** Next visit to the feed refetches from the top — used after publishing. */
@@ -110,6 +120,18 @@ export const calendar = reactive({
   months: [] as string[],
 });
 
+/**
+ * Puts a post on its day. Rows arrive newest first and the newest wins the square, except
+ * that one with a picture beats one without: the thumbnails are what the calendar is for.
+ */
+function placeOnCalendar(row: PostView) {
+  const post = cachePost(row);
+  const shown = cache.get(calendar.byDate.get(post.post_date) ?? 0);
+  if (!shown || (!shown.photos.length && post.photos.length)) {
+    calendar.byDate.set(post.post_date, post.id);
+  }
+}
+
 /** Same slot-vs-indicator split as the feed: a refresh never sets `loading`. */
 let calendarBusy = false;
 
@@ -137,8 +159,7 @@ export async function refreshCalendar() {
       if (date >= covered) calendar.byDate.delete(date);
     }
     for (const post of posts) {
-      cachePost(post);
-      if (!calendar.byDate.has(post.post_date)) calendar.byDate.set(post.post_date, post.id);
+      placeOnCalendar(post);
     }
     calendar.error = "";
   } catch (err) {
@@ -169,9 +190,7 @@ export async function loadMonth() {
     // An empty feed has no floor, so the first month loaded is also the last.
     calendar.done = month <= (oldest?.slice(0, 7) ?? month);
     for (const post of posts) {
-      cachePost(post);
-      // Rows come back newest-first, so the first one seen for a day is the one shown.
-      if (!calendar.byDate.has(post.post_date)) calendar.byDate.set(post.post_date, post.id);
+      placeOnCalendar(post);
     }
     calendar.months.push(month);
   } catch (err) {
@@ -182,8 +201,14 @@ export async function loadMonth() {
   }
 }
 
-export async function fetchPost(id: number) {
-  return cachePost(await api.get<PostDetail>(`/posts/${id}`));
+/** `person` keeps the detail's prev/next inside the filtered feed it was opened from. */
+export async function fetchPost(id: number, person?: number | null) {
+  return cachePost(await api.get<PostDetail>(`/posts/${id}${person ? `?person=${person}` : ""}`));
+}
+
+/** Re-reads just the media, for a post that was still being processed. */
+export async function refreshMedia(post: CachedPost) {
+  post.photos = (await api.get<PostDetail>(`/posts/${post.id}`)).photos;
 }
 
 export async function deletePost(id: number) {
@@ -243,102 +268,89 @@ export async function toggleCommentLike(comment: CommentView) {
   }
 }
 
-export type Draft = { body: string; post_date: string; is_private: boolean };
-
-type UploadTarget = {
-  id: number;
-  uploadUrl: string;
-  thumbUploadUrl: string | null;
-  displayUploadUrl: string | null;
+export type Draft = {
+  body: string;
+  post_date: string;
+  is_private: boolean;
+  person_ids: number[];
 };
 
 type Progress = (fraction: number) => void;
 
+/** Enough to fill the connection without twenty requests fighting over it. */
+const PARALLEL_UPLOADS = 3;
+
 /**
- * Uploads already-prepared photos onto a post that exists, appended after any it already
- * has. Preparing happens in the editor, at pick time, so what it previews is exactly what
- * gets uploaded. Returns how many were lost: a photo whose direct PUT fails deletes its
- * own row, so the post is still consistent and the caller can say so.
+ * Uploads files onto a post that exists, in order, starting at `firstOrder`. One that
+ * fails doesn't take the rest down; the caller gets the count and the last reason.
  */
-async function uploadPhotos(postId: number, prepared: Prepared[], onProgress?: Progress) {
-  if (prepared.length === 0) return 0;
+async function uploadFiles(
+  postId: number,
+  files: File[],
+  firstOrder: number,
+  onProgress?: Progress,
+) {
   let failed = 0;
+  let reason = "";
+  const total = files.reduce((sum, file) => sum + file.size, 0) || 1;
+  const loaded = files.map(() => 0);
+  const report = (i: number, bytes: number) => {
+    loaded[i] = bytes;
+    onProgress?.(loaded.reduce((a, b) => a + b, 0) / total);
+  };
 
-  const { photos } = await api.post<{ photos: UploadTarget[] }>(
-    `/posts/${postId}/photos`,
-    prepared.map((p) => ({
-      contentType: p.file.type,
-      // The rendition's own type, so the key gets the right extension even on a browser
-      // whose canvas fell back to JPEG.
-      display: p.display?.type ?? null,
-      height: p.height,
-      thumb: p.thumb !== null,
-      width: p.width,
-    })),
-  );
-
-  // Progress is tracked in original bytes only — the renditions are a fraction of the
-  // size and best-effort, not worth the extra bookkeeping.
-  const totalBytes = prepared.reduce((sum, p) => sum + p.file.size, 0);
-  const loaded = new Array(prepared.length).fill(0);
-  const report = () =>
-    onProgress?.(totalBytes ? loaded.reduce((a, b) => a + b, 0) / totalBytes : 1);
-
-  await Promise.all(
-    photos.map(async (photo, i) => {
-      const item = prepared[i];
+  const queue = [...files.entries()];
+  const work = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [i, file] = next;
       try {
-        await uploadToBucket(photo.uploadUrl, item.file, (n) => {
-          loaded[i] = n;
-          report();
-        });
-      } catch {
+        await uploadMedia(postId, file, firstOrder + i, (n) => report(i, n));
+      } catch (err) {
         failed += 1;
-        loaded[i] = item.file.size;
-        report();
-        await api.del(`/posts/${postId}/photos/${photo.id}`).catch(() => {});
-        return;
+        reason = (err as Error).message;
       }
-      // Renditions are derived from an original that is already safely in the bucket —
-      // losing one costs a blurry placeholder or a fat feed image, not the photo, so
-      // neither ever fails the upload. The backfill script can regenerate them.
-      await Promise.all([
-        photo.thumbUploadUrl && item.thumb
-          ? uploadToBucket(photo.thumbUploadUrl, item.thumb).catch(() => {})
-          : null,
-        photo.displayUploadUrl && item.display
-          ? uploadToBucket(photo.displayUploadUrl, item.display).catch(() => {})
-          : null,
-      ]);
-    }),
-  );
-  return failed;
+      report(i, file.size);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_UPLOADS }, work));
+  return { failed, reason };
 }
 
-/** Create → upload photos → publish, the flow the API is built around. */
-export async function createPost(draft: Draft, photos: Prepared[], onProgress?: Progress) {
+/**
+ * Create → upload → publish, the flow the API is built around. If it can't be finished
+ * the draft goes away again and this throws, so the form still holds everything and
+ * pressing Post again doesn't leave a second copy.
+ */
+export async function createPost(draft: Draft, files: File[], onProgress?: Progress) {
   const post = await api.post<Post>("/posts", draft);
-  const failed = await uploadPhotos(post.id, photos, onProgress);
-  await api.post<Post>(`/posts/${post.id}/publish`);
-  invalidateFeed();
-  return { failed, id: post.id };
+  try {
+    const result = await uploadFiles(post.id, files, 0, onProgress);
+    if (files.length > 0 && result.failed === files.length) throw new Error(result.reason);
+    await api.post<Post>(`/posts/${post.id}/publish`);
+    invalidateFeed();
+    return { ...result, id: post.id };
+  } catch (err) {
+    await api.del(`/posts/${post.id}`).catch(() => {});
+    throw err;
+  }
 }
 
-/** Edit: patch the fields, drop the photos the editor removed, upload the new ones. */
+/** Edit: patch the fields, drop the media the editor removed, upload the new files. */
 export async function savePost(
   post: CachedPost,
   draft: Draft,
-  photos: Prepared[],
-  removedPhotoIds: number[],
+  files: File[],
+  removedIds: number[],
   onProgress?: Progress,
 ) {
+  const moved = post.post_date !== draft.post_date;
+  const firstOrder = Math.max(-1, ...post.photos.map((photo) => photo.sort_order)) + 1;
   await api.patch<Post>(`/posts/${post.id}`, draft);
-  await Promise.all(removedPhotoIds.map((id) => api.del(`/posts/${post.id}/photos/${id}`)));
-  const failed = await uploadPhotos(post.id, photos, onProgress);
+  await Promise.all(removedIds.map((id) => api.del(`/posts/${post.id}/media/${id}`)));
+  const result = await uploadFiles(post.id, files, firstOrder, onProgress);
+  await fetchPost(post.id, feed.person);
   // Feed and calendar are ordered and keyed by post_date; everything else is the same
   // reactive object they already render, so only a moved post needs them refetched.
-  const moved = post.post_date !== draft.post_date;
-  await fetchPost(post.id);
   if (moved) invalidateFeed();
-  return { failed, id: post.id };
+  return { ...result, id: post.id };
 }

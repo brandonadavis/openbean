@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useVisible } from "../composables/viewport.ts";
 import AppIcon from "./AppIcon.vue";
 
 /** The API's PhotoView shape, loosened so the editor can feed it freshly picked files too. */
 export type CarouselImage = {
   id: number | string;
-  /** The original — null when there's a rendition to use, absent while one is encoding. */
-  url?: string | null;
-  /** 180px copy, painted under the photo as a placeholder until the full one arrives. */
+  type?: "image" | "video";
+  /** False while Immich is still making the renditions. */
+  ready?: boolean;
+  /** ~360px, painted under the photo as a placeholder until the full one arrives. */
   thumb_url?: string | null;
-  /** 1600px copy — what we actually render. Absent (editor previews, old rows) falls back. */
+  /** ~1440px, the copy we render; for a video, its poster frame. */
   display_url?: string | null;
+  video_url?: string | null;
   width?: number | null;
   height?: number | null;
 };
@@ -38,6 +41,31 @@ const multiple = computed(() => props.images.length > 1);
 const interacted = ref(false);
 const engaged = computed(() => props.detail || interacted.value);
 
+/** The one video playing. Mounted only on tap: a <video> per slide would each hold a decoder. */
+const playing = ref<number | string | null>(null);
+/** URLs that failed to load, so the slide can say so instead of showing nothing. */
+const broken = reactive(new Set<string>());
+
+function play(image: CarouselImage) {
+  if (image.video_url) broken.delete(image.video_url);
+  playing.value = image.id;
+}
+
+function videoFailed(image: CarouselImage) {
+  if (image.video_url) broken.add(image.video_url);
+  playing.value = null;
+}
+
+watch([index, () => props.load], () => {
+  playing.value = null;
+});
+
+// Scrolled past, not swiped past: hold its place, just don't keep talking.
+const visible = useVisible(track);
+watch(visible, (now) => {
+  if (!now && !document.fullscreenElement) track.value?.querySelector("video")?.pause();
+});
+
 const slideAt = (el: HTMLElement) => Math.round(el.scrollLeft / el.clientWidth);
 
 /**
@@ -59,8 +87,8 @@ const ratio = computed(() => {
  * or error handling (a thumb that 404s simply never paints), and the photo covers it as
  * soon as it decodes.
  *
- * Gated on the same `load` as the photo, because it wins that race anyway — ~6KB against
- * ~450KB — so a card scrolling back in still paints the placeholder well before the photo,
+ * Gated on the same `load` as the photo, because it wins that race anyway — it is a
+ * fraction of the size — so a card scrolling back in still paints the placeholder well before the photo,
  * and more so the slower the connection. Ungated it was the largest thing the feed held:
  * cards never unmount, so every thumb ever rendered stayed bound for the session, and past
  * a few pages of scrolling that outweighed the photos it was standing in for.
@@ -95,6 +123,15 @@ const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 const vRelease = {
   beforeUnmount: (el: HTMLImageElement) => {
     el.src = BLANK;
+  },
+};
+
+/** The same for a video, which would otherwise keep downloading too. */
+const vStop = {
+  beforeUnmount: (el: HTMLVideoElement) => {
+    el.pause();
+    el.removeAttribute("src");
+    el.load();
   },
 };
 
@@ -163,17 +200,50 @@ watch(
              first photo as it comes up, the rest of the album waits for engagement, and all
              of it is dropped again once the card is well clear. No `loading` attribute:
              native lazy loading is a second, opaque gate over a working one. -->
-        <!-- Keyed on the src so a URL change replaces the element instead of mutating it.
-             Presigned URLs rotate on the 24h signing window, so a card sitting on screen
-             through a refresh gets a new src patched onto a live element — the same
-             in-place mutation, on every photo at once. -->
-        <img
-          v-if="load && (engaged || i === index)"
-          v-release
-          :key="image.display_url ?? image.url ?? ''"
-          :src="image.display_url ?? image.url ?? undefined"
-          :alt="alt"
-        />
+        <video
+          v-if="playing === image.id && image.video_url"
+          v-stop
+          :src="image.video_url"
+          :poster="image.display_url ?? undefined"
+          controls
+          autoplay
+          playsinline
+          @click.stop
+          @keydown.stop
+          @error="videoFailed(image)"
+        ></video>
+        <template v-else>
+          <!-- Keyed on the src so a URL change replaces the element instead of mutating it. -->
+          <img
+            v-if="load && image.display_url && (engaged || i === index)"
+            v-release
+            :key="image.display_url"
+            :src="image.display_url"
+            :alt="alt"
+            @error="image.display_url && broken.add(image.display_url)"
+          />
+          <p v-if="image.ready === false" class="carousel__note">Processing…</p>
+          <p v-else-if="image.display_url && broken.has(image.display_url)" class="carousel__note">
+            Photo unavailable
+          </p>
+          <template v-if="image.type === 'video' && image.ready !== false">
+            <button
+              class="carousel__play"
+              type="button"
+              aria-label="Play video"
+              @click.stop="play(image)"
+            >
+              <AppIcon name="play" filled :size="32" />
+            </button>
+            <p
+              v-if="image.video_url && broken.has(image.video_url)"
+              class="carousel__note carousel__note--low"
+              role="status"
+            >
+              This video can't be played right now. If it's new, try again in a few minutes.
+            </p>
+          </template>
+        </template>
         <slot name="overlay" :image="image" :index="i" />
       </div>
     </div>
@@ -215,8 +285,8 @@ watch(
   overflow-x: auto;
   /* Reserve the box before the photos arrive. Without it a lazily-loaded image pops the
      card open as it scrolls into view and scroll anchoring lurches to compensate.
-     Overridden inline with the first photo's real ratio; this is the fallback for rows
-     stored before width/height were captured. */
+     Overridden inline with the first photo's real ratio; this is the fallback for one
+     that is still being processed. */
   aspect-ratio: 1;
   /* Keep a sideways flick off the browser's back gesture. */
   overscroll-behavior-x: none;
@@ -245,11 +315,50 @@ watch(
   background-size: contain;
 }
 
-.carousel__slide img {
+.carousel__slide img,
+.carousel__slide video {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.carousel__slide video {
+  background: #000;
+}
+
+.carousel__note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+}
+
+.carousel__note--low {
+  inset: auto var(--space-3) var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  text-align: center;
+}
+
+.carousel__play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
 }
 
 .carousel__arrow {

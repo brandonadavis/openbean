@@ -1,7 +1,13 @@
 **/node_modules
 **/.yarn
 .git
+.github
 data
+**/data
+**/.wrangler
+**/.env
+**/.env.*
 packages/server/public
-packages/server/.wrangler
-packages/server/.env
+packages/server/test
+deploy
+*.md

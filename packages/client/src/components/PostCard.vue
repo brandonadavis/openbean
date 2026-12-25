@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useLoadNear } from "../composables/viewport.ts";
 import { ago, day } from "../format.ts";
 import type { CachedPost } from "../stores/posts.ts";
-import { toggleLike } from "../stores/posts.ts";
+import { refreshMedia, toggleLike } from "../stores/posts.ts";
 import AppIcon from "./AppIcon.vue";
 import PhotoCarousel from "./PhotoCarousel.vue";
 
@@ -24,6 +24,8 @@ const cardAttrs = computed(() =>
     : {
         onClick: () => emit("open"),
         onKeydown: (event: KeyboardEvent) => {
+          // The card's own key press, not one on a button or link inside it.
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             emit("open");
@@ -38,6 +40,26 @@ const cardAttrs = computed(() =>
 const card = ref<HTMLElement | null>(null);
 const nearViewport = useLoadNear(card);
 const load = computed(() => props.detail || nearViewport.value);
+
+/**
+ * Immich takes a few seconds over a photo and minutes over a long video, so a post that
+ * has just gone up fills itself in. Gives up after a couple of minutes on screen; the
+ * next visit to the feed picks it up from there.
+ */
+const pending = computed(() => props.post.photos.some((photo) => !photo.ready));
+let polls = 0;
+watch(
+  () => load.value && pending.value,
+  (waiting, _, onCleanup) => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (++polls > 30) clearInterval(timer);
+      else refreshMedia(props.post).catch(() => {});
+    }, 4000);
+    onCleanup(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
 
 /** post_date is the day the photo is *about*; show it only when it isn't the day it went up. */
 const postedOn = computed(() => props.post.published_at?.slice(0, 10));
@@ -84,10 +106,20 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
 
     <p v-if="post.body" class="post__body selectable">{{ post.body }}</p>
 
+    <p v-if="post.people.length" class="post__people muted">
+      With
+      <template v-for="(person, i) in post.people" :key="person.id">
+        <template v-if="i > 0">{{ i === post.people.length - 1 ? " and " : ", " }}</template>
+        <RouterLink :to="{ path: '/posts', query: { person: person.id } }" @click.stop>{{
+          person.name
+        }}</RouterLink>
+      </template>
+    </p>
+
     <PhotoCarousel
       v-if="post.photos.length"
       :images="post.photos"
-      :alt="`Photo from ${post.author.name}`"
+      :alt="`${post.people.map((p) => p.name).join(', ') || 'Photo'}, from ${post.author.name}`"
       :load="load"
       :detail="detail"
     />
@@ -166,6 +198,16 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenuOutside));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--font-size-lg);
+}
+
+.post__people {
+  margin: var(--space-4);
+}
+
+.post__people a {
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .post__actions {

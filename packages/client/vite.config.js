@@ -40,8 +40,7 @@ export default defineConfig({
         theme_color: "#ffffff",
       },
       registerType: "autoUpdate",
-      // Cloudflare's edge already does SPA fallback + /api routing (see wrangler.jsonc's
-      // run_worker_first). Letting the SW also own navigations via navigateFallback is
+      // The server already does the SPA fallback. Letting the SW also own navigations via navigateFallback is
       // redundant and fragile: if its precached index.html entry is ever stale/evicted
       // (e.g. mid-deploy), the cache-bound NavigationRoute has nothing to fall back to and
       // the page fails to load with ERR_FAILED until a hard refresh bypasses the SW.

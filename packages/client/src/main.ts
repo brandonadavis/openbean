@@ -20,10 +20,7 @@ registerSW({
 
 /**
  * A restored PWA never re-navigates, so `onMounted(refreshFeed)` fires once and the app
- * then holds the same presigned photo URLs indefinitely. Those expire 25h after the UTC
- * midnight they were signed at (READ_WINDOW in server/src/s3.ts), which for a US evening
- * is the *same* evening — so a feed left up overnight wakes holding URLs that now 403,
- * and every photo re-requested after that point fails until the app is relaunched.
+ * would then show yesterday's feed until it is relaunched.
  *
  * Only after a long absence: refreshFeed() replaces the feed with page one, and doing
  * that on a ten-second app switch would throw away a deep scroll for nothing.

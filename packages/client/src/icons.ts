@@ -12,6 +12,7 @@ export const ICONS = {
   ],
   chevronLeft: ["M15 18l-6-6 6-6"],
   chevronRight: ["M9 18l6-6-6-6"],
+  chevronUp: ["M18 15l-6-6-6 6"],
   close: ["M18 6 6 18", "M6 6l12 12"],
   comment: [
     "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z",
@@ -27,6 +28,8 @@ export const ICONS = {
     "M12 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   ],
   pencil: ["M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16z", "M14 6l4 4"],
+  /** Use it `filled`. */
+  play: ["M8 5v14l11-7z"],
   plus: ["M12 5v14", "M5 12h14"],
   /** Typographic quotation mark — tapered tails, so use it `filled`, not stroked. */
   quote: [

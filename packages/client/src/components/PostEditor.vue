@@ -1,43 +1,37 @@
 <script setup lang="ts">
-import { computed, markRaw, onBeforeUnmount, ref, watch } from "vue";
+import { computed, markRaw, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { exifDate } from "../exif.ts";
 import { today } from "../format.ts";
+import { preview } from "../preview.ts";
+import { loadPeople, people } from "../stores/people.ts";
 import type { CachedPost } from "../stores/posts.ts";
 import { createPost, savePost } from "../stores/posts.ts";
-import { type Prepared, prepareInWorker } from "../thumbnail.ts";
 import AppIcon from "./AppIcon.vue";
-import PhotoCarousel from "./PhotoCarousel.vue";
+import PhotoCarousel, { type CarouselImage } from "./PhotoCarousel.vue";
 
 /** With a post it edits in place; without one it composes a new one. */
 const props = defineProps<{ post?: CachedPost }>();
 const emit = defineEmits<{ saved: [id: number]; cancel: [] }>();
 
-/** One list for both kinds of photo: already uploaded (`photoId`) or just picked (`file`). */
-type Item = {
-  id: number | string;
-  /** Absent on a picked photo until its renditions are encoded, null when one exists. */
-  url?: string | null;
-  /** The bytes the picker handed over. Kept for EXIF, and only ever read from disk. */
+/** One list for both kinds: already uploaded (`mediaId`) or just picked (`file`). */
+type Item = CarouselImage & {
   file?: File;
-  /** What gets uploaded. Absent while the worker is still on it. */
-  prepared?: Prepared;
-  photoId?: number;
-  thumb_url?: string | null;
-  display_url?: string | null;
-  width?: number | null;
-  height?: number | null;
+  mediaId?: number;
+  /** Picked, but not something this browser can show. It uploads all the same. */
+  unreadable?: boolean;
 };
 
 const picker = ref<HTMLInputElement | null>(null);
 const camera = ref<HTMLInputElement | null>(null);
 const items = ref<Item[]>([]);
-/** Photos dropped from an existing post — deleted server-side on save, not before. */
+/** Media dropped from an existing post — deleted server-side on save, not before. */
 const removed = ref<number[]>([]);
 const index = ref(0);
 
 const body = ref("");
 const postDate = ref(today());
 const isPrivate = ref(false);
+const tagged = ref<number[]>([]);
 
 const submitting = ref(false);
 const progress = ref(0);
@@ -47,14 +41,12 @@ const notice = ref("");
 const current = computed(() => items.value[index.value]);
 /** Only photos have a byte count to report; a text-only save still spins, just not on one. */
 const hasFiles = computed(() => items.value.some((item) => item.file));
-/** Saving now would upload every photo except the ones still being encoded. */
-const preparing = computed(() => items.value.some((item) => item.file && !item.prepared));
 
-/** Object URLs belong to picked items only; a saved photo's are presigned bucket URLs. */
+/** Object URLs belong to picked items only; the rest are ordinary paths. */
 function revoke(item: Item) {
   if (!item.file) return;
-  if (item.url) URL.revokeObjectURL(item.url);
-  if (item.thumb_url) URL.revokeObjectURL(item.thumb_url);
+  if (item.display_url) URL.revokeObjectURL(item.display_url);
+  if (item.video_url) URL.revokeObjectURL(item.video_url);
 }
 
 function revokePicked() {
@@ -64,47 +56,50 @@ function revokePicked() {
 /** (Re)fills the form from the post being edited, or empties it for a new one. */
 function reset() {
   revokePicked();
-  items.value = props.post?.photos.map((photo) => ({ ...photo, photoId: photo.id })) ?? [];
+  items.value = props.post?.photos.map((photo) => ({ ...photo, mediaId: photo.id })) ?? [];
   removed.value = [];
   index.value = 0;
   body.value = props.post?.body ?? "";
   postDate.value = props.post?.post_date ?? today();
   isPrivate.value = !!props.post?.is_private;
+  tagged.value = props.post?.people.map((person) => person.id) ?? [];
 }
 
 watch(() => props.post?.id, reset, { immediate: true });
 
-/**
- * A picked photo is never rendered from its own file: an <img> pointed at a 12MP original
- * costs ~50MB of decoded bitmap to show at 390px wide, and twenty of them is what makes
- * iOS drop the tab. So the renditions are encoded here, on pick, and the preview shows
- * the same 1600px copy the feed will — the original's bytes stay on disk until the PUT.
- * It also means the upload has nothing left to do but send what's already been previewed.
- */
+onMounted(() => loadPeople().catch(() => {}));
+
+function toggleTag(id: number) {
+  tagged.value = tagged.value.includes(id)
+    ? tagged.value.filter((other) => other !== id)
+    : [...tagged.value, id];
+}
+
+/** By name as well, because desktop browsers give a .heic or .mov no type at all. */
+const isVideo = (file: File) =>
+  file.type ? file.type.startsWith("video/") : /\.(mp4|mov|m4v|webm|3gp)$/i.test(file.name);
+
 function add(event: Event) {
   const input = event.target as HTMLInputElement;
-  for (const file of input.files ?? []) {
+  for (const picked of input.files ?? []) {
     const id = crypto.randomUUID();
-    items.value.push({ file, id });
-    prepareInWorker(file)
-      .then((prepared) => {
-        // Found by id, not captured: the list holds reactive proxies, and the photo may
-        // have been removed while the worker was on it.
-        const item = items.value.find((i) => i.id === id);
-        if (!item) return;
-        item.height = prepared.height;
-        // Blobs have no business being proxied; nothing renders off their contents.
-        item.prepared = markRaw(prepared);
-        item.thumb_url = prepared.thumb ? URL.createObjectURL(prepared.thumb) : null;
-        item.width = prepared.width;
-        // No display rendition means the photo was already small enough to render as-is.
-        item.url = URL.createObjectURL(prepared.display ?? prepared.file);
+    const file = markRaw(picked);
+    if (isVideo(file)) {
+      items.value.push({ file, id, type: "video", video_url: URL.createObjectURL(file) });
+      continue;
+    }
+    items.value.push({ file, id, type: "image" });
+    // Found by id, not captured: the list holds reactive proxies, and the photo may have
+    // been removed by the time its preview is done.
+    const found = () => items.value.find((item) => item.id === id);
+    preview(file)
+      .then(({ blob, height, width }) => {
+        const item = found();
+        if (item) Object.assign(item, { display_url: URL.createObjectURL(blob), height, width });
       })
       .catch(() => {
-        // Unreadable by this browser — a .heic on desktop Chrome, say. Better said now
-        // than as "1 photo failed to upload" after the post is already saved.
-        items.value = items.value.filter((i) => i.id !== id);
-        error.value = `${file.name} isn't an image this browser can read.`;
+        const item = found();
+        if (item) item.unreadable = true;
       });
   }
   // Reset so picking the same file twice in a row still fires a change event.
@@ -115,7 +110,7 @@ function remove(at: number) {
   const [gone] = items.value.splice(at, 1);
   if (!gone) return;
   revoke(gone);
-  if (gone.photoId) removed.value.push(gone.photoId);
+  if (gone.mediaId) removed.value.push(gone.mediaId);
 }
 
 async function useMetadataDate() {
@@ -126,7 +121,7 @@ async function useMetadataDate() {
     postDate.value = date;
     error.value = "";
   } else {
-    error.value = "That photo has no date in its metadata.";
+    error.value = "That file has no date in its metadata.";
   }
 }
 
@@ -140,18 +135,19 @@ async function submit() {
     const draft = {
       body: body.value.trim(),
       is_private: isPrivate.value,
+      person_ids: tagged.value,
       post_date: postDate.value,
     };
-    const photos = items.value.map((item) => item.prepared).filter((p) => p !== undefined);
+    const files = items.value.map((item) => item.file).filter((file) => file !== undefined);
     const onProgress = (fraction: number) => (progress.value = fraction);
-    const { failed, id } = props.post
-      ? await savePost(props.post, draft, photos, removed.value, onProgress)
-      : await createPost(draft, photos, onProgress);
+    const { failed, id, reason } = props.post
+      ? await savePost(props.post, draft, files, removed.value, onProgress)
+      : await createPost(draft, files, onProgress);
     // Either way the form no longer matches the server: an edit is now the fetched
     // post, a new post is a blank slate.
     reset();
     if (failed > 0) {
-      notice.value = `Saved, but ${failed} photo${failed > 1 ? "s" : ""} failed to upload.`;
+      notice.value = `Saved, but ${failed} file${failed > 1 ? "s" : ""} failed to upload: ${reason}. Edit the post to add ${failed > 1 ? "them" : "it"} again.`;
     } else {
       emit("saved", id);
     }
@@ -169,7 +165,7 @@ onBeforeUnmount(revokePicked);
   <div class="compose container">
     <h1>{{ post ? "Edit post" : "New post" }}</h1>
 
-    <input ref="picker" type="file" accept="image/*" multiple hidden @change="add" />
+    <input ref="picker" type="file" accept="image/*,video/*" multiple hidden @change="add" />
     <input ref="camera" type="file" accept="image/*" capture="environment" hidden @change="add" />
 
     <div v-if="items.length === 0" class="compose__empty-choices">
@@ -193,7 +189,12 @@ onBeforeUnmount(revokePicked);
 
     <template v-else>
       <PhotoCarousel v-model:index="index" :images="items">
-        <template #overlay="{ index: slide }">
+        <template #overlay="{ image, index: slide }">
+          <p v-if="(image as Item).unreadable" class="compose__unreadable muted">
+            <AppIcon name="image" :size="28" />
+            {{ (image as Item).file?.name }}
+            <span>No preview in this browser, but it will upload fine.</span>
+          </p>
           <button
             class="compose__remove button"
             type="button"
@@ -210,17 +211,19 @@ onBeforeUnmount(revokePicked);
             class="thumbs__item"
             type="button"
             :class="{ 'thumbs__item--active': i === index }"
-            :aria-label="`Show photo ${i + 1}`"
+            :aria-label="`Show ${item.type ?? 'photo'} ${i + 1}`"
             @click="index = i"
           >
-            <img :src="item.thumb_url ?? item.display_url ?? item.url ?? undefined" alt="" />
+            <img v-if="item.thumb_url ?? item.display_url" :src="(item.thumb_url ?? item.display_url)!" alt="" />
+            <AppIcon v-else-if="item.type === 'video'" name="play" filled :size="22" />
+            <AppIcon v-else name="image" :size="22" />
           </button>
         </li>
         <li>
           <button
             class="thumbs__item thumbs__add"
             type="button"
-            aria-label="Add more photos"
+            aria-label="Add more photos or videos"
             @click="picker?.click()"
           >
             <AppIcon name="plus" :size="22" />
@@ -240,6 +243,20 @@ onBeforeUnmount(revokePicked);
           enterkeyhint="enter"
         />
       </label>
+
+      <fieldset v-if="people.length" class="compose__people">
+        <legend class="muted">Who's in this?</legend>
+        <button
+          v-for="person in people"
+          :key="person.id"
+          class="button chip"
+          type="button"
+          :aria-pressed="tagged.includes(person.id)"
+          @click="toggleTag(person.id)"
+        >
+          {{ person.name }}
+        </button>
+      </fieldset>
 
       <label class="field">
         <span class="muted">Date</span>
@@ -262,8 +279,8 @@ onBeforeUnmount(revokePicked);
         <span>Private post</span>
       </label>
 
-      <p v-if="error" class="error">{{ error }}</p>
-      <p v-if="notice" class="muted">{{ notice }}</p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="notice" class="muted" role="status">{{ notice }}</p>
 
       <div class="compose__buttons">
         <button
@@ -277,9 +294,9 @@ onBeforeUnmount(revokePicked);
         <button
           class="button button-primary compose__submit"
           type="submit"
-          :disabled="submitting || preparing || (items.length === 0 && !body.trim())"
+          :disabled="submitting || (items.length === 0 && !body.trim())"
         >
-          {{ submitting ? "Saving…" : preparing ? "Preparing…" : post ? "Save" : "Post" }}
+          {{ submitting ? "Saving…" : post ? "Save" : "Post" }}
         </button>
       </div>
     </form>
@@ -319,6 +336,44 @@ onBeforeUnmount(revokePicked);
   left: var(--space-2);
   background: rgb(255 255 255 / 0.85);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+.compose__unreadable {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.compose__people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.compose__people legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+.chip {
+  border-radius: 999px;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-bg);
 }
 
 .thumbs {

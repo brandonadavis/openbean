@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { User } from "@openbean/shared";
+import type { Person, User } from "@openbean/shared";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
 import { day } from "../format.ts";
+import { loadPeople, people } from "../stores/people.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
 import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 
@@ -28,7 +29,10 @@ async function run(fn: () => Promise<void>) {
 }
 
 // Every arrival re-reads the rows; the ones already in the store stay up meanwhile.
-onMounted(loadSettings);
+onMounted(() => {
+  loadSettings();
+  run(loadPeople);
+});
 
 const saveName = () =>
   run(async () => {
@@ -48,9 +52,41 @@ const patchUser = (u: User, body: Partial<User>) =>
     Object.assign(u, updated);
   });
 
+const invitee = ref({ email: "", name: "" });
 const createInvite = () =>
   run(async () => {
-    settings.invites.unshift(await api.post<InviteRow>("/invites"));
+    settings.invites.unshift(await api.post<InviteRow>("/invites", invitee.value));
+    invitee.value = { email: "", name: "" };
+  });
+
+const newPerson = ref("");
+const addPerson = () =>
+  run(async () => {
+    people.value = await api.post<Person[]>("/people", { name: newPerson.value });
+    newPerson.value = "";
+  });
+
+const renamePerson = (person: Person) => {
+  const name = window.prompt(`Rename ${person.name} to`, person.name)?.trim();
+  if (!name || name === person.name) return;
+  return run(async () => {
+    people.value = await api.patch<Person[]>(`/people/${person.id}`, { name });
+  });
+};
+
+const removePerson = (person: Person) => {
+  if (!window.confirm(`Remove ${person.name}? Their tags go too; the posts stay.`)) return;
+  return run(async () => {
+    people.value = await api.del<Person[]>(`/people/${person.id}`);
+  });
+};
+
+/** Swaps someone with the person above them. */
+const moveUp = (i: number) =>
+  run(async () => {
+    const ids = people.value.map((person) => person.id);
+    [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+    people.value = await api.put<Person[]>("/people/order", { ids });
   });
 
 const revokeInvite = (invite: InviteRow) =>
@@ -73,7 +109,7 @@ const signOut = async () => {
 
 <template>
   <main class="container">
-    <p v-if="settings.error" class="error settings__error">{{ settings.error }}</p>
+    <p v-if="settings.error" class="error settings__error" role="alert">{{ settings.error }}</p>
 
     <section class="settings__section">
       <h1>Your profile</h1>
@@ -115,16 +151,58 @@ const signOut = async () => {
       </section>
 
       <section class="settings__section">
-        <div class="settings__head">
-          <h1>Invites</h1>
-          <button class="button" type="button" @click="createInvite">
-            Create new invite
-          </button>
-        </div>
+        <h1>People to tag</h1>
+        <p class="muted settings__hint">Who can be tagged in a post. They don't need an account.</p>
+        <ul class="list">
+          <li v-for="(person, i) in people" :key="person.id" class="list__item">
+            <div class="list__main">
+              <strong>{{ person.name }}</strong>
+            </div>
+            <button class="button" type="button" :aria-label="`Move ${person.name} up`" :disabled="i === 0"
+              @click="moveUp(i)">
+              <AppIcon name="chevronUp" :size="18" />
+            </button>
+            <button class="button" type="button" :aria-label="`Rename ${person.name}`" @click="renamePerson(person)">
+              <AppIcon name="pencil" :size="18" />
+            </button>
+            <button class="button button-danger" type="button" :aria-label="`Remove ${person.name}`"
+              @click="removePerson(person)">
+              <AppIcon name="trash" :size="18" />
+            </button>
+          </li>
+        </ul>
+        <form class="settings__row" @submit.prevent="addPerson">
+          <label class="field settings__field">
+            <span class="muted">Name</span>
+            <input v-model="newPerson" maxlength="60" required autocomplete="off" autocapitalize="words"
+              enterkeyhint="done" />
+          </label>
+          <button class="button" type="submit" :disabled="!newPerson.trim()">Add</button>
+        </form>
+      </section>
+
+      <section class="settings__section">
+        <h1>Invites</h1>
+        <p class="muted settings__hint">
+          Each link works once, for the Google account you enter here. Send it to them yourself.
+        </p>
+        <form class="settings__row settings__row--wrap" @submit.prevent="createInvite">
+          <label class="field settings__field">
+            <span class="muted">Name</span>
+            <input v-model="invitee.name" maxlength="80" required autocomplete="off" autocapitalize="words" />
+          </label>
+          <label class="field settings__field">
+            <span class="muted">Google email</span>
+            <input v-model="invitee.email" type="email" required autocomplete="off" autocapitalize="off"
+              enterkeyhint="done" />
+          </label>
+          <button class="button" type="submit">Create invite</button>
+        </form>
         <ul class="list">
           <li v-for="invite in settings.invites" :key="invite.id" class="list__item">
             <div class="list__main">
-              <code>{{ invite.code }}</code>
+              <strong>{{ invite.name }}</strong>
+              <span class="muted">{{ invite.email }}</span>
               <span class="muted">
                 {{
                   invite.redeemed_by
@@ -137,7 +215,7 @@ const signOut = async () => {
               <button class="button" type="button" @click="copy(invite.code)">
                 Copy link
               </button>
-              <button class="button button-danger" type="button" :aria-label="`Revoke invite ${invite.code}`"
+              <button class="button button-danger" type="button" :aria-label="`Remove the invite for ${invite.name}`"
                 @click="revokeInvite(invite)">
                 Remove
               </button>
@@ -167,11 +245,12 @@ const signOut = async () => {
   padding-bottom: var(--space-6);
 }
 
-.settings__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
+.settings__hint {
+  margin: 0;
+}
+
+.settings__row--wrap {
+  flex-wrap: wrap;
 }
 
 .settings__row {
@@ -182,7 +261,8 @@ const signOut = async () => {
 }
 
 .settings__field {
-  flex: 1;
+  flex: 1 1 10em;
+  min-width: 0;
 }
 
 .list {

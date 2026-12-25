@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CommentView } from "@openbean/shared";
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useScrollLock } from "../composables/scroll-lock.ts";
 import { ago } from "../format.ts";
 import {
@@ -20,6 +20,7 @@ import PostEditor from "./PostEditor.vue";
 const props = defineProps<{ postId: number }>();
 const emit = defineEmits<{ close: [] }>();
 
+const route = useRoute();
 const router = useRouter();
 const dialog = ref<HTMLDialogElement | null>(null);
 const error = ref("");
@@ -41,7 +42,7 @@ watch(
     loading.value = true;
     error.value = "";
     try {
-      await fetchPost(id);
+      await fetchPost(id, Number(route.query.person) || null);
     } catch (err) {
       error.value = (err as Error).message;
     } finally {
@@ -53,7 +54,8 @@ watch(
 
 /** The feed and the calendar both carry :id on their own route, so swapping the param
  *  keeps whichever list is underneath and just re-keys this modal. */
-const go = (id: number | null | undefined) => id && router.push({ params: { id } });
+const go = (id: number | null | undefined) =>
+  id && router.push({ params: { id }, query: route.query });
 
 async function send() {
   const body = draft.value.trim();
@@ -71,7 +73,7 @@ async function send() {
 }
 
 async function remove() {
-  if (!post.value || !window.confirm("Delete this post? This can't be undone.")) return;
+  if (!post.value || !window.confirm("Delete this post, with its photos and comments?")) return;
   try {
     await deletePost(post.value.id);
     dialog.value?.close();
@@ -96,7 +98,11 @@ async function removeComment(comment: CommentView) {
 // <dialog> traps focus and handles Esc for us, but the page behind still scrolls.
 useScrollLock();
 
-onMounted(() => dialog.value?.showModal());
+onMounted(() => {
+  // A video left playing in the feed would carry on underneath.
+  for (const video of document.querySelectorAll("video")) video.pause();
+  dialog.value?.showModal();
+});
 </script>
 
 <template>

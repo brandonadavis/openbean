@@ -40,13 +40,16 @@ export function useInfiniteScroll(sentinel: Ref<HTMLElement | null>, onIntersect
  * because it was using significant memory" tab kill in the standalone-PWA context.
  *
  * Dropping the src frees the decode; the card keeps its thumbnail background meanwhile.
- * Scrolling back is a cache hit, not a refetch — photo URLs are signed to a stable window
- * and served immutable precisely so the browser can keep them.
+ * Scrolling back is a cache hit, not a refetch — photo URLs never change and are
+ * served immutable precisely so the browser can keep them.
  */
-export function useLoadNear(el: Ref<HTMLElement | null>) {
-  const loaded = ref(false);
-  observe(el, "200% 0px", (hit) => {
-    loaded.value = hit;
+export const useLoadNear = (el: Ref<HTMLElement | null>) => useVisible(el, "200% 0px");
+
+/** Whether any of `el` is on screen, or within `margin` of it. */
+export function useVisible(el: Ref<HTMLElement | null>, margin = "0px") {
+  const visible = ref(false);
+  observe(el, margin, (hit) => {
+    visible.value = hit;
   });
-  return loaded;
+  return visible;
 }

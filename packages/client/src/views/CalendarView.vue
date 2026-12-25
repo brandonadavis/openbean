@@ -5,6 +5,7 @@ import AppIcon from "../components/AppIcon.vue";
 import PostModal from "../components/PostModal.vue";
 import { useInfiniteScroll } from "../composables/viewport.ts";
 import { monthLabel } from "../format.ts";
+import type { IconName } from "../icons.ts";
 import { calendar, getPost, loadMonth, refreshCalendar } from "../stores/posts.ts";
 
 const route = useRoute();
@@ -26,13 +27,13 @@ function cells(month: string) {
     const photo = id === undefined ? undefined : getPost(id)?.photos[0];
     return {
       date,
+      // What to draw on the square: a play mark on a video, or a stand-in for no picture.
+      icon: (photo?.type === "video" ? "play" : photo ? "image" : "quote") as IconName,
       id,
       n: i + 1,
       // Only the 1st is placed; it carries the month's weekday offset and the rest flow after.
       start: i === 0 ? first.getDay() + 1 : undefined,
-      // Tiles are ~80px, so the thumb is the right size; the others are only fallbacks
-      // for rows that never got one, cheapest first.
-      url: photo ? (photo.thumb_url ?? photo.display_url ?? photo.url) : null,
+      url: photo?.thumb_url,
     };
   });
 }
@@ -80,13 +81,12 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
           @click="router.push(`/calendar/${cell.id}`)"
         >
           <span class="day__n">{{ cell.n }}</span>
-          <!-- Nothing to cover the square with, so say why it's filled in. -->
           <AppIcon
-            v-if="cell.id !== undefined && !cell.url"
-            name="quote"
-            filled
+            v-if="cell.id !== undefined && (!cell.url || cell.icon === 'play')"
+            :name="cell.icon"
+            :filled="cell.icon !== 'image'"
             :size="20"
-            class="day__quote"
+            class="day__mark"
           />
         </button>
       </div>
@@ -176,10 +176,11 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 }
 
-.day__quote {
+.day__mark {
   position: absolute;
   inset: 0;
   margin: auto;
-  opacity: 0.65;
+  opacity: 0.8;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
 }
 </style>
