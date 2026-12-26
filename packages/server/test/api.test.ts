@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { SignJWT } from "jose";
 import { app } from "../src/app.ts";
+import { immich } from "../src/backends/immich.ts";
+import { setupImmich } from "../src/backends/immich-setup.ts";
 import { sqlite } from "../src/db.ts";
-import { immich } from "../src/immich.ts";
 import type { Bindings, User } from "../src/types.ts";
 import { fakeImmich } from "./fake-immich.ts";
 
@@ -22,7 +23,7 @@ const cookies: Record<string, string> = {};
 
 async function seed(name: string, role: "admin" | "member" | "disabled", priv = 0) {
   const { id } = await env.db.run(
-    `INSERT INTO users (immich_user_id, name, email, role, has_private_feed_access, created_at)
+    `INSERT INTO users (external_id, name, email, role, has_private_feed_access, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
     name,
     name,
@@ -57,7 +58,11 @@ const call = (as: string | null, path: string, init: RequestInit = {}) =>
 const json = async (res: Response): Promise<any> => res.json();
 
 before(async () => {
-  env.immich = immich({ adminKey: "admin-key", familyKey: "family-key", url: await fake.listen() });
+  env.backend = immich({
+    adminKey: "admin-key",
+    familyKey: "family-key",
+    url: await fake.listen(),
+  });
   await seed("ada", "admin");
   await seed("bob", "member");
   await seed("cid", "member", 1);
@@ -373,7 +378,7 @@ test("the bootstrap admin signs in without an invite; nobody else does", async (
   assert.equal((await signIn("boss@example.com")).me.role, "admin");
   assert.equal(state.logouts, 1);
   // Signing in again finds the same member.
-  assert.equal((await signIn("boss@example.com")).me.immich_user_id, "immich-boss");
+  assert.equal((await signIn("boss@example.com")).me.external_id, "immich-boss");
 
   for (const email of ["immich-only@example.com", "stranger@example.com"]) {
     assert.equal((await signIn(email)).location, "/?error=invite_required");
@@ -383,7 +388,7 @@ test("the bootstrap admin signs in without an invite; nobody else does", async (
   const cancelled = await signIn("boss@example.com", "", (l) => l.replace("code=", "error="));
   assert.equal(cancelled.location, "/?error=cancelled");
   // Leave ada the only admin, which a later test depends on.
-  await env.db.run("UPDATE users SET role = 'member' WHERE immich_user_id = 'immich-boss'");
+  await env.db.run("UPDATE users SET role = 'member' WHERE external_id = 'immich-boss'");
 });
 
 test("an invite creates the Immich account and makes its owner a member, once", async () => {
@@ -472,4 +477,16 @@ test("feed pages by cursor", async () => {
     await call("ada", `/api/posts?limit=1&cursor=${encodeURIComponent(first.cursor)}`),
   );
   assert.notEqual(next.posts[0].id, first.posts[0].id);
+});
+
+test("immich-setup configures Immich and hands back both keys", async () => {
+  const url = fake.url();
+  const run = () => setupImmich({ adminKey: "admin-key", publicUrl: "https://photos.test/", url });
+  assert.deepEqual(await run(), {
+    IMMICH_ADMIN_KEY: "admin-key",
+    IMMICH_FAMILY_KEY: "family-key",
+  });
+  await run(); // again, with the Family user already there
+  assert.equal(state.config.oauth.autoRegister, false);
+  assert.equal(state.config.server.externalDomain, "https://photos.test");
 });

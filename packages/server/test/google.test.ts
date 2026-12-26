@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { app } from "../src/app.ts";
+import { google } from "../src/backends/google.ts";
+import { sqlite } from "../src/db.ts";
+import type { Bindings } from "../src/types.ts";
+import { fakeGoogle } from "./fake-google.ts";
+
+const fake = fakeGoogle();
+const { state } = fake;
+const env = {
+  APP_ORIGIN: "http://localhost",
+  BOOTSTRAP_ADMIN_EMAIL: "boss@example.com",
+  db: sqlite(":memory:", "migrations"),
+  JWT_SECRET: "test-secret",
+} as Bindings;
+
+before(async () => {
+  env.backend = google({
+    clientId: "id",
+    clientSecret: "secret",
+    db: env.db,
+    endpoints: await fake.listen(),
+  });
+});
+after(() => fake.close());
+
+const call = (path: string, cookie = "", init: RequestInit = {}) =>
+  app.fetch(
+    new Request(`http://localhost${path}`, {
+      ...init,
+      headers: { cookie, ...(init.headers ?? {}) },
+    }),
+    env,
+  );
+
+// biome-ignore lint/suspicious/noExplicitAny: test assertions poke at loosely typed JSON
+const json = async (res: Response): Promise<any> => res.json();
+
+/** Follows a flow through "Google", which answers with `email` as the code. */
+async function through(path: string, email: string, cookie = "") {
+  const start = await call(path, cookie);
+  const to = new URL(start.headers.get("location") ?? "");
+  const flow = start.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const end = await call(
+    `/api/auth/google/callback?code=${email}&state=${to.searchParams.get("state")}`,
+    [cookie, flow].filter(Boolean).join("; "),
+  );
+  const session = end.headers.getSetCookie().find((c) => c.startsWith("session="));
+  return { cookie: session?.split(";")[0] ?? "", location: end.headers.get("location"), to };
+}
+
+test("sign in, connect, post, delete and repost", async () => {
+  const stranger = await through("/api/auth/google/login", "who@example.com");
+  assert.equal(stranger.location, "/?error=invite_required");
+  const { cookie, to } = await through("/api/auth/google/login", "boss@example.com");
+  assert.equal(to.searchParams.get("scope"), "openid email profile");
+  assert.equal((await json(await call("/api/auth/me", cookie))).avatar_url, "https://pic");
+
+  const post = await json(await call("/api/posts", cookie, { body: "{}", method: "POST" }));
+  const upload = (name: string, type: string) =>
+    call(`/api/posts/${post.id}/media`, cookie, {
+      body: `bytes of ${name}`,
+      headers: { "content-type": type, "x-filename": name },
+      method: "POST",
+    });
+  const early = await upload("a.jpg", "image/jpeg");
+  assert.match((await json(early)).error, /isn't connected/);
+
+  assert.equal((await call("/api/auth/google/connect")).status, 403);
+  state.partialConsent = true;
+  const partial = await through("/api/auth/google/connect", "lib@example.com", cookie);
+  assert.match(partial.location ?? "", /^\/settings\?error=/);
+  state.partialConsent = false;
+  const connected = await through("/api/auth/google/connect", "lib@example.com", cookie);
+  assert.equal(connected.location, "/settings");
+  assert.equal(connected.to.searchParams.get("access_type"), "offline");
+  assert.deepEqual(await json(await call("/api/library", cookie)), {
+    account: "lib@example.com",
+    backend: "google",
+  });
+
+  state.processing = true;
+  assert.equal((await upload("a.jpg", "image/jpeg")).status, 201);
+  assert.equal((await upload("b.mp4", "video/mp4")).status, 201);
+  const read = async () => (await json(await call(`/api/posts/${post.id}`, cookie))).photos;
+  assert.deepEqual(
+    (await read()).map((p: { ready: boolean }) => p.ready),
+    [true, false],
+  );
+  state.processing = false;
+  const [photo, video] = await read();
+  assert.equal(video.ready, true);
+
+  const thumb = await call(photo.thumb_url, cookie);
+  assert.equal(await thumb.text(), "bytes of a.jpg");
+  const part = await call(video.video_url, cookie, { headers: { range: "bytes=0-4" } });
+  assert.deepEqual([part.status, await part.text()], [206, "bytes"]);
+
+  // Someone else's account can't take over a library that posts depend on.
+  const other = await through("/api/auth/google/connect", "other@example.com", cookie);
+  assert.match(other.location ?? "", /different%20Google%20account/);
+
+  const remove = () =>
+    call(`/api/posts/${post.id}/media/${photo.id}`, cookie, { method: "DELETE" });
+  await remove();
+  const deleted = () => [...state.albums.values()].flatMap((ids) => [...ids]);
+  assert.equal(deleted().length, 1);
+  await upload("a.jpg", "image/jpeg");
+  assert.equal(deleted().length, 0);
+
+  // Deleting the album while clearing out is fine: another is made.
+  state.albums.clear();
+  await call(`/api/posts/${post.id}`, cookie, { method: "DELETE" });
+  assert.equal(deleted().length, 2);
+});

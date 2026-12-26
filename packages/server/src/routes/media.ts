@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
-import { ImmichError, type MediaKind, TooLargeError } from "../immich.ts";
-import { classify, trashUnused } from "../media.ts";
+import { BackendError, type MediaKind, TooLargeError } from "../backends/backend.ts";
+import { classify, discardUnused } from "../media.ts";
 import { editablePost, visiblePost } from "../perms.ts";
 import type { AppEnv, Media } from "../types.ts";
 import { now } from "../util.ts";
@@ -20,7 +20,7 @@ const FORWARD_RESPONSE = [
 
 const isKind = (v: string): v is MediaKind => v === "thumb" || v === "preview" || v === "video";
 
-/** Immich's response minus everything about Immich. */
+/** The backend's response minus everything about the backend. */
 function relay(upstream: Response, cacheControl: string) {
   const headers = new Headers({
     "Cache-Control": cacheControl,
@@ -38,15 +38,15 @@ async function unavailable(c: Context, upstream?: Response) {
   // Never cached: the file may only be a minute away from existing.
   c.header("Cache-Control", "no-store");
   // Immich says 400 for "not found or no access", which to a reader is the same as 404.
-  return upstream && upstream.status < 500
+  return upstream && upstream.status < 500 && upstream.status !== 429
     ? c.json({ error: "Not found" }, 404)
     : c.json({ error: "Media is unavailable right now" }, 502);
 }
 
 export function mediaRoutes(app: Hono<AppEnv>) {
   /**
-   * One file per request, as the raw body, streamed on to Immich. The row is only written
-   * once Immich has the file, so an upload that dies leaves nothing behind.
+   * One file per request, as the raw body, streamed on to the backend. The row is only written
+   * once the backend has the file, so an upload that dies leaves nothing behind.
    */
   app.post("/api/posts/:id/media", async (c) => {
     const post = await editablePost(c);
@@ -86,27 +86,26 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
     let assetId: string;
     try {
-      const uploaded = await c.env.immich.upload({
+      const uploaded = await c.env.backend.upload({
         body,
         filename: file.filename,
         maxBytes,
+        mime: file.mime,
         modifiedAt: (Number.isNaN(modified.getTime()) ? new Date() : modified).toISOString(),
+        size: Number(c.req.header("content-length")) || undefined,
       });
       assetId = uploaded.id;
-      // The copy Immich already had may be one a deleted post left in the trash, and
-      // would vanish from this post when the trash empties.
-      if (uploaded.status === "duplicate") await c.env.immich.restore([assetId]);
     } catch (err) {
       if (err instanceof TooLargeError) return tooLarge();
       if (c.req.raw.signal.aborted) return c.json({ error: "Upload cancelled" }, 400);
-      console.error("Upload to Immich failed", err);
-      const reason = err instanceof ImmichError && err.status === 400 ? `: ${err.message}` : "";
+      console.error("Upload failed", err);
+      const reason = err instanceof BackendError && err.status === 400 ? `: ${err.message}` : "";
       return c.json({ error: `Could not store the file${reason}` }, 502);
     }
 
     // The post can be deleted while a long upload is still running.
     if (!(await c.env.db.first("SELECT id FROM posts WHERE id = ?", post.id))) {
-      await trashUnused(c.env.db, c.env.immich, [assetId]);
+      await discardUnused(c.env.db, c.env.backend, [assetId]);
       return c.json({ error: "Not found" }, 404);
     }
     // Same file twice in one post: keep the first.
@@ -136,7 +135,7 @@ export function mediaRoutes(app: Hono<AppEnv>) {
       post.id,
     );
     // Already gone counts as done, so an edit that was cut off partway can be retried.
-    if (media) await trashUnused(c.env.db, c.env.immich, [media.asset_id]);
+    if (media) await discardUnused(c.env.db, c.env.backend, [media.asset_id]);
     return c.json({ ok: true });
   });
 
@@ -161,14 +160,17 @@ export function mediaRoutes(app: Hono<AppEnv>) {
       const value = c.req.header(name);
       if (value) headers[name] = value;
     }
-    const upstream = await c.env.immich
-      .media(media.asset_id, kind, c.req.method, headers)
-      .catch(() => undefined);
+    const upstream = await c.env.backend
+      .fetch(media.asset_id, kind, c.req.method, headers)
+      .catch((err) => {
+        console.error("Could not fetch media", err.message);
+        return undefined;
+      });
     // 304 and 416 are answers, not failures.
     if (!upstream || !(upstream.ok || upstream.status === 304 || upstream.status === 416)) {
       return unavailable(c, upstream);
     }
-    // A video's URL serves the original until Immich has converted it, so that one is
+    // A video's URL serves the original until the backend has converted it, so that one is
     // revalidated by ETag. Images never change.
     return relay(
       upstream,
@@ -177,12 +179,12 @@ export function mediaRoutes(app: Hono<AppEnv>) {
   });
 
   app.get("/api/users/:id/avatar", async (c) => {
-    const user = await c.env.db.first<{ immich_user_id: string }>(
-      "SELECT immich_user_id FROM users WHERE id = ?",
+    const user = await c.env.db.first<{ external_id: string }>(
+      "SELECT external_id FROM users WHERE id = ?",
       c.req.param("id"),
     );
-    if (!user) return c.json({ error: "Not found" }, 404);
-    const upstream = await c.env.immich.profileImage(user.immich_user_id).catch(() => undefined);
+    if (!user || !c.env.backend.avatar) return c.json({ error: "Not found" }, 404);
+    const upstream = await c.env.backend.avatar(user.external_id).catch(() => undefined);
     return upstream?.ok ? relay(upstream, "private, max-age=86400") : unavailable(c, upstream);
   });
 }

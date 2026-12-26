@@ -8,7 +8,7 @@ export type Role = "admin" | "member" | "disabled";
 
 export type User = {
   id: number;
-  immich_user_id: string;
+  external_id: string;
   name: string;
   email: string;
   avatar_url: string | null;

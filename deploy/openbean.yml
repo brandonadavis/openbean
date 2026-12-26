@@ -1,4 +1,4 @@
-# Compose service for a Traefik host. Expects Immich's server container to be called
+# openbean with the Immich backend (docs/immich.md), for a Traefik host. Expects Immich's server container to be called
 # immich-server and to sit on a network called immich-net in the same project.
 services:
   openbean:
@@ -9,7 +9,6 @@ services:
     user: ${PUID:-1000}
     environment:
       - APP_ORIGIN=https://beans.${DNS_DOMAIN}
-      - JWT_SECRET=${OPENBEAN_JWT_SECRET}
       - BOOTSTRAP_ADMIN_EMAIL=${OPENBEAN_ADMIN_EMAIL}
       # Container to container: uploads and video never leave the host.
       - IMMICH_URL=http://immich-server:2283

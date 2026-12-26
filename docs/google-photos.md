@@ -1,0 +1,70 @@
+# Google Photos backend
+
+Photos and videos are stored in a Google account you choose, and Google signs people in.
+You need two values from Google. See [DEPLOY.md](../DEPLOY.md) for what every install needs.
+
+## 1. Google Cloud
+
+In a [Google Cloud](https://console.cloud.google.com) project:
+
+1. **APIs & Services → Library:** enable **Photos Library API**.
+2. **Google Auth Platform → Audience:** choose *External*, then **Publish app**. Left in
+   *Testing*, Google disconnects the photo account every 7 days.
+3. **Google Auth Platform → Clients:** create a *Web application* client with one redirect URI:
+
+   ```
+   https://beans.example.com/api/auth/google/callback
+   ```
+
+## 2. openbean
+
+Start from [`deploy/openbean-google.yml`](../deploy/openbean-google.yml) and set:
+
+```
+APP_ORIGIN=https://beans.example.com
+BOOTSTRAP_ADMIN_EMAIL=you@gmail.com
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+```
+
+```bash
+docker compose up -d openbean
+```
+
+## 3. Connect the photo account
+
+Sign in, open **Settings**, and choose **Connect Google Photos**. Pick the account that should
+hold the photos; it can be yours, or one made for the family.
+
+- Google warns that it hasn't verified the app. It's your own: choose **Advanced**, then
+  continue.
+- **Tick all the Google Photos boxes.** openbean refuses the connection otherwise.
+
+Once posts exist, you can reconnect the same account but not switch to another.
+
+## Clearing out deleted photos
+
+Google's API can't delete anything. When a post or photo is deleted in openbean, it is added
+to an album called **openbean – deleted**. Now and then, open that album in Google Photos,
+select everything, and choose **Move to trash** (removing from the album is not enough).
+Posting the same file again takes it back out of the album.
+
+## Check these after setting up
+
+openbean is tested against a stand-in for Google, not Google itself. With your own account,
+try:
+
+1. Post a video, then play and seek it on an iPhone. If openbean logs `Google ignored a Range
+   request`, videos won't play properly there.
+2. Delete a post with a photo, and look for it in **openbean – deleted**.
+3. Post the same photo again, and check that it has left the album.
+
+## Limits
+
+- openbean only sees photos it uploaded, never the rest of the account.
+- Photos count against the account's storage. Google takes photos up to 200 MB and videos
+  up to 20 GB.
+- Videos are played from Google's transcoded copy, and show no duration.
+- Google allows 10,000 API requests a day.
+- **Backups:** the originals are only in that account.
+  [Google Takeout](https://takeout.google.com) exports them.

@@ -1,0 +1,349 @@
+import { decodeJwt } from "jose";
+import type { Db } from "../db.ts";
+import {
+  type Backend,
+  BackendError,
+  capped,
+  errorFrom,
+  type Identity,
+  postStream,
+} from "./backend.ts";
+
+/**
+ * Google Photos as the library and Google as the sign-in. The Library API only lets an app
+ * see what it uploaded, and cannot delete anything: what no post uses is collected in an
+ * album for a person to clear out.
+ */
+
+export const DELETED_ALBUM = "openbean – deleted";
+
+const SCOPE = "https://www.googleapis.com/auth/photoslibrary.";
+const SCOPES = ["appendonly", "readonly.appcreateddata", "edit.appcreateddata"].map(
+  (s) => SCOPE + s,
+);
+/** Google keeps a baseUrl alive for 60 minutes. */
+const URL_TTL = 50 * 60_000;
+const CALL_TIMEOUT = 15_000;
+const STATUS_TIMEOUT = 2_000;
+const SIZES = { preview: "=w1440-h1440", thumb: "=w360-h360" } as const;
+
+const GOOGLE = {
+  api: "https://photoslibrary.googleapis.com/v1",
+  auth: "https://accounts.google.com/o/oauth2/v2/auth",
+  token: "https://oauth2.googleapis.com/token",
+};
+
+export type GoogleConfig = {
+  clientId: string;
+  clientSecret: string;
+  db: Db;
+  /** For tests. */
+  endpoints?: typeof GOOGLE;
+};
+
+type Item = {
+  baseUrl?: string;
+  mediaMetadata: { width?: string; height?: string; video?: { status?: string } };
+};
+type Tokens = {
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+  id_token?: string;
+  scope?: string;
+};
+
+export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: GoogleConfig): Backend {
+  const urls = new Map<string, { url: string; expires: number }>();
+  let access: { token: string; expires: number } | null = null;
+  let warnedNoRanges = false;
+
+  const get = async (key: string) =>
+    (await db.first<{ value: string }>("SELECT value FROM settings WHERE key = ?", key))?.value;
+  const set = (key: string, value: string) =>
+    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", key, value);
+
+  async function tokens(params: Record<string, string>) {
+    const res = await fetch(endpoints.token, {
+      body: new URLSearchParams({
+        ...params,
+        client_id: clientId,
+        client_secret: clientSecret,
+      }),
+      method: "POST",
+      signal: AbortSignal.timeout(CALL_TIMEOUT),
+    });
+    const body = await res.text();
+    if (!res.ok) throw new BackendError(res.status, `Google token request failed: ${body}`);
+    return JSON.parse(body) as Tokens;
+  }
+
+  /** The library account's access token, refreshed as needed. */
+  async function accessToken() {
+    if (access && access.expires > Date.now()) return access.token;
+    const refresh = await get("google_refresh_token");
+    if (!refresh) {
+      throw new BackendError(
+        400,
+        "Google Photos isn't connected. An admin can connect it in Settings.",
+      );
+    }
+    const t = await tokens({ grant_type: "refresh_token", refresh_token: refresh });
+    access = { expires: Date.now() + (t.expires_in - 60) * 1000, token: t.access_token };
+    return access.token;
+  }
+
+  async function api<T>(path: string, body?: unknown, timeout = CALL_TIMEOUT): Promise<T> {
+    const res = await fetch(endpoints.api + path, {
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        Authorization: `Bearer ${await accessToken()}`,
+        "Content-Type": "application/json",
+      },
+      method: body === undefined ? "GET" : "POST",
+      signal: AbortSignal.timeout(timeout),
+    });
+    const text = await res.text();
+    if (!res.ok) throw errorFrom(res.status, text);
+    return JSON.parse(text || "{}") as T;
+  }
+
+  /** Google asks for writes to one account to be made one at a time. */
+  let queue: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = queue.then(fn, fn);
+    queue = next.catch(() => {});
+    return next;
+  }
+
+  async function album(fresh = false) {
+    const known = fresh ? undefined : await get("google_album_id");
+    if (known) return known;
+    const { id } = await api<{ id: string }>("/albums", { album: { title: DELETED_ALBUM } });
+    await set("google_album_id", id);
+    return id;
+  }
+
+  // ponytail: one lookup per item not seen in 50 minutes. mediaItems:batchGet takes 50 at
+  // a time, if the 10,000 requests/day quota ever gets close.
+  async function item(id: string, timeout?: number) {
+    const found = await api<Item>(`/mediaItems/${id}`, undefined, timeout);
+    if (found.baseUrl) urls.set(id, { expires: Date.now() + URL_TTL, url: found.baseUrl });
+    return found;
+  }
+
+  async function baseUrl(id: string) {
+    const cached = urls.get(id);
+    if (cached && cached.expires > Date.now()) return cached.url;
+    const { baseUrl } = await item(id);
+    if (!baseUrl) throw new BackendError(503, "Still processing");
+    return baseUrl;
+  }
+
+  function authorizeUrl(
+    redirectUri: string,
+    state: string,
+    challenge: string,
+    extra: Record<string, string>,
+  ) {
+    return `${endpoints.auth}?${new URLSearchParams({
+      client_id: clientId,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      redirect_uri: redirectUri,
+      response_type: "code",
+      state,
+      ...extra,
+    })}`;
+  }
+
+  /** Trades Google's redirect for tokens and who they belong to. */
+  async function redeem(callbackUrl: string, verifier: string) {
+    const url = new URL(callbackUrl);
+    const t = await tokens({
+      code: url.searchParams.get("code") ?? "",
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+      redirect_uri: url.origin + url.pathname,
+    });
+    // Unverified signature is fine: it came from Google's token endpoint over TLS.
+    const claims = decodeJwt(t.id_token ?? "") as {
+      sub: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      picture?: string;
+    };
+    // Invites are matched by email, so an unproven one must not count.
+    if (!claims.email || claims.email_verified !== true) {
+      throw new BackendError(403, "Google has not verified this email address");
+    }
+    const identity: Identity = {
+      email: claims.email,
+      id: claims.sub,
+      name: claims.name ?? "",
+      picture: claims.picture ?? null,
+    };
+    return { identity, tokens: t };
+  }
+
+  return {
+    avatarUrl: async (identity) => identity.picture,
+
+    async check() {
+      const email = await get("google_account");
+      if (!email) return "Google Photos: not connected yet. Sign in as an admin, open Settings.";
+      await accessToken();
+      return `Google Photos: connected as ${email}`;
+    },
+
+    async discard(ids) {
+      // Recorded first, so a re-upload takes it back out even if a call below half worked.
+      for (const id of ids) {
+        await db.run(
+          "INSERT OR IGNORE INTO discarded (asset_id, created_at) VALUES (?, ?)",
+          id,
+          new Date().toISOString(),
+        );
+      }
+      await serial(async () => {
+        for (let i = 0; i < ids.length; i += 50) {
+          const body = { mediaItemIds: ids.slice(i, i + 50) };
+          try {
+            await api(`/albums/${await album()}:batchAddMediaItems`, body);
+          } catch (err) {
+            // The album was deleted while being cleared out: make another.
+            if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
+              throw err;
+            }
+            await api(`/albums/${await album(true)}:batchAddMediaItems`, body);
+          }
+        }
+      });
+    },
+
+    async fetch(id, kind, method, headers) {
+      const video =
+        (await db.first<{ type: string }>("SELECT type FROM post_media WHERE asset_id = ?", id))
+          ?.type === "video";
+      // `-no` leaves the play button off a video's poster frame.
+      const suffix = kind === "video" ? "=dv" : SIZES[kind] + (video ? "-no" : "");
+      const load = async () =>
+        fetch((await baseUrl(id)) + suffix, {
+          headers: { ...headers, "Accept-Encoding": "identity" },
+          method,
+        });
+      let res = await load();
+      if (res.status === 403) {
+        await res.body?.cancel();
+        urls.delete(id);
+        res = await load();
+      }
+      if (kind === "video" && headers.range && res.status === 200 && !warnedNoRanges) {
+        warnedNoRanges = true;
+        console.warn("Google ignored a Range request: videos may not seek, or play on iOS.");
+      }
+      return res;
+    },
+
+    async finishLogin(callbackUrl, _state, verifier) {
+      return (await redeem(callbackUrl, verifier)).identity;
+    },
+
+    async info(id) {
+      const { mediaMetadata: meta } = await item(id, STATUS_TIMEOUT);
+      if (meta.video && meta.video.status !== "READY") return null;
+      const width = Number(meta.width);
+      const height = Number(meta.height);
+      if (!width || !height) return null;
+      // Google reports neither a video's length nor a checksum.
+      return { checksum: null, duration_ms: null, height, width };
+    },
+
+    // Google needs no account made for it; openbean's invite is the whole gate.
+    async invite() {},
+
+    library: {
+      account: async () => (await get("google_account")) ?? null,
+
+      async connect(callbackUrl, verifier) {
+        const { identity, tokens: t } = await redeem(callbackUrl, verifier);
+        const granted = t.scope?.split(" ") ?? [];
+        if (!t.refresh_token || !SCOPES.every((s) => granted.includes(s))) {
+          throw new BackendError(400, "Google Photos access was not fully granted");
+        }
+        const before = await get("google_account_id");
+        if (before && before !== identity.id) {
+          // Another account can't read what this one holds.
+          if (await db.first("SELECT id FROM post_media LIMIT 1")) {
+            throw new BackendError(409, "Posts already use a different Google account");
+          }
+          await db.run("DELETE FROM settings WHERE key = 'google_album_id'");
+          await db.run("DELETE FROM discarded");
+        }
+        await set("google_refresh_token", t.refresh_token);
+        await set("google_account_id", identity.id);
+        await set("google_account", identity.email);
+        access = null;
+        urls.clear();
+      },
+
+      connectUrl: async (redirectUri, state, challenge) =>
+        authorizeUrl(redirectUri, state, challenge, {
+          access_type: "offline",
+          // `consent` is what makes Google hand out a refresh token every time.
+          prompt: "consent select_account",
+          scope: ["openid", "email", ...SCOPES].join(" "),
+        }),
+    },
+
+    name: "google",
+
+    startLogin: async (redirectUri, state, challenge) =>
+      authorizeUrl(redirectUri, state, challenge, {
+        prompt: "select_account",
+        scope: "openid email profile",
+      }),
+
+    async upload(file) {
+      const headers: Record<string, string | number> = {
+        Authorization: `Bearer ${await accessToken()}`,
+        "Content-Type": "application/octet-stream",
+        "X-Goog-Upload-Content-Type": file.mime,
+        "X-Goog-Upload-Protocol": "raw",
+      };
+      if (file.size) headers["Content-Length"] = file.size;
+      const uploadToken = await postStream(`${endpoints.api}/uploads`, headers, capped(file));
+
+      return serial(async () => {
+        const { newMediaItemResults } = await api<{
+          newMediaItemResults: {
+            status?: { code?: number; message?: string };
+            mediaItem?: { id: string };
+          }[];
+        }>("/mediaItems:batchCreate", {
+          newMediaItems: [{ simpleMediaItem: { fileName: file.filename, uploadToken } }],
+        });
+        const [result] = newMediaItemResults;
+        const id = result?.mediaItem?.id;
+        if (!id) throw new BackendError(400, result?.status?.message ?? "Google refused the file");
+
+        // Identical bytes get the same id back, which may be one a deleted post left behind.
+        if (await db.first("SELECT 1 FROM discarded WHERE asset_id = ?", id)) {
+          try {
+            await api(`/albums/${await album()}:batchRemoveMediaItems`, { mediaItemIds: [id] });
+          } catch (err) {
+            // 400/404: it isn't in the album. Anything else must fail the upload, or the
+            // next clear-out would take a photo that's in a post.
+            if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
+              throw err;
+            }
+            console.warn(`${id} was not in "${DELETED_ALBUM}":`, err.message);
+          }
+          await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
+        }
+        return { id };
+      });
+    },
+  };
+}

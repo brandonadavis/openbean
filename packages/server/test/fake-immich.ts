@@ -28,6 +28,10 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
     /** By email. The callback's `code` is the email signing in. */
     accounts: new Map<string, { id: string; name: string }>(),
     assets: new Map<string, FakeAsset>(),
+    config: {
+      oauth: { autoRegister: true, enabled: true } as Record<string, unknown>,
+      server: {} as Record<string, unknown>,
+    },
     /** Makes every call answer 500. */
     down: false,
     logouts: 0,
@@ -78,12 +82,22 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
         userId: account.id,
       });
     }
+    if (route === "POST /auth/login") return send(201, { accessToken: "family-session" });
+    if (route === "POST /api-keys") {
+      return send(201, { secret: req.headers.authorization ? "family-key" : "admin-key" });
+    }
     if (route === "POST /auth/logout") {
       fake.logouts += 1;
       return send(200, { successful: true });
     }
 
     const key = req.headers["x-api-key"];
+    if (route === "GET /system-config") return send(200, fake.config);
+    if (route === "PUT /system-config") {
+      fake.config = json();
+      return send(200, fake.config);
+    }
+    if (route.startsWith("PUT /admin/users/")) return send(200, {});
     if (url.pathname === "/api/admin/users") {
       if (key !== "admin-key") return send(403, { message: "Missing required permission" });
       if (req.method === "GET") {
@@ -187,6 +201,7 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
         );
       }),
     state: fake,
+    url: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   };
 }
 

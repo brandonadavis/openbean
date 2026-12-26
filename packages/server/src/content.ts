@@ -1,9 +1,9 @@
+import type { Backend } from "./backends/backend.ts";
 import type { Db } from "./db.ts";
-import type { Immich } from "./immich.ts";
-import { trashUnused } from "./media.ts";
+import { discardUnused } from "./media.ts";
 
-/** Delete a post and everything hanging off it. Its media goes to Immich's trash. */
-export async function deletePost(db: Db, immich: Immich, postId: number) {
+/** Delete a post and everything hanging off it. Its media is discarded. */
+export async function deletePost(db: Db, backend: Backend, postId: number) {
   const media = await db.all<{ asset_id: string }>(
     "SELECT asset_id FROM post_media WHERE post_id = ?",
     postId,
@@ -15,9 +15,9 @@ export async function deletePost(db: Db, immich: Immich, postId: number) {
     postId,
   );
   await db.run("DELETE FROM posts WHERE id = ?", postId);
-  await trashUnused(
+  await discardUnused(
     db,
-    immich,
+    backend,
     media.map((m) => m.asset_id),
   );
 }

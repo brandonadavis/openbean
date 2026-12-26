@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { clearSession, issueSession } from "../auth.ts";
-import { ImmichError, type LoginResult } from "../immich.ts";
+import { clearSession, issueSession, requireAdmin } from "../auth.ts";
+import { BackendError, type Identity, UnknownAccountError } from "../backends/backend.ts";
 import type { AppEnv, Invite, User } from "../types.ts";
 import { now } from "../util.ts";
 
@@ -10,15 +10,32 @@ const LOGIN_COOKIE = "oauth_login";
 const CALLBACK = "/api/auth/google/callback";
 
 /**
- * Sign-in is Immich's own Google login, driven from here: Immich builds the Google URL
- * with our callback in it, and we hand it whatever Google sends back. Members therefore
- * have one identity across both apps and never see an Immich page.
+ * Sign-in is Google's, by way of the backend: it builds the URL with our callback in it,
+ * and we hand it whatever Google sends back. The same callback serves an admin connecting
+ * the storage account, so there is only one redirect URI to register.
  */
 export function authRoutes(app: Hono<AppEnv>) {
-  app.get("/api/auth/google/login", async (c) => {
+  /** Sets the CSRF cookie and sends the browser to the URL `build` makes. */
+  async function start(
+    c: Context<AppEnv>,
+    flow: "login" | "connect",
+    build: (redirectUri: string, state: string, challenge: string) => Promise<string>,
+  ) {
     const state = randomBytes(32).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const url = await build(c.env.APP_ORIGIN + CALLBACK, state, challenge);
+    setCookie(c, LOGIN_COOKIE, `${state}.${verifier}.${flow}`, {
+      httpOnly: true,
+      maxAge: 600,
+      path: "/api/auth",
+      sameSite: "Lax",
+      secure: c.env.APP_ORIGIN.startsWith("https"),
+    });
+    return c.redirect(url);
+  }
+
+  app.get("/api/auth/google/login", async (c) => {
     const code = c.req.query("invite");
     try {
       if (code) {
@@ -28,66 +45,68 @@ export function authRoutes(app: Hono<AppEnv>) {
           now(),
         );
         if (!invite) return c.redirect("/?error=invite_invalid");
-        // Immich turns away accounts it doesn't know, so this has to exist first.
-        await c.env.immich.ensureUser(invite.email, invite.name);
+        await c.env.backend.invite(invite.email, invite.name);
       }
-      const { url } = await c.env.immich.startLogin(c.env.APP_ORIGIN + CALLBACK, state, challenge);
-      setCookie(c, LOGIN_COOKIE, `${state}.${verifier}`, {
-        httpOnly: true,
-        maxAge: 600,
-        path: "/api/auth",
-        sameSite: "Lax",
-        secure: c.env.APP_ORIGIN.startsWith("https"),
-      });
-      return c.redirect(url);
+      return await start(c, "login", c.env.backend.startLogin);
     } catch (err) {
       console.error("Could not start sign-in", err);
       return c.redirect("/?error=unavailable");
     }
   });
 
+  app.get("/api/auth/google/connect", requireAdmin, async (c) => {
+    const { library } = c.env.backend;
+    if (!library) return c.json({ error: "Not found" }, 404);
+    return start(c, "connect", library.connectUrl);
+  });
+
   app.get(CALLBACK, async (c) => {
     // CSRF: the state must match the cookie set when this flow started.
-    const [state, verifier] = (getCookie(c, LOGIN_COOKIE) ?? "").split(".");
+    const [state, verifier, flow] = (getCookie(c, LOGIN_COOKIE) ?? "").split(".");
     deleteCookie(c, LOGIN_COOKIE, { path: "/api/auth" });
+    const done = flow === "connect" ? "/settings" : "/";
     if (!state || !verifier || state !== c.req.query("state")) {
-      return c.redirect("/?error=expired");
+      return c.redirect(`${done}?error=expired`);
     }
-    if (!c.req.query("code")) return c.redirect("/?error=cancelled");
+    if (!c.req.query("code")) return c.redirect(`${done}?error=cancelled`);
+    // Rebuilt on APP_ORIGIN because Google compares it with the one the flow started
+    // with, and behind a proxy the request's own URL is not that.
+    const callbackUrl = c.env.APP_ORIGIN + CALLBACK + new URL(c.req.url).search;
 
-    let login: LoginResult;
-    try {
-      // Rebuilt on APP_ORIGIN because Google compares it with the one the flow started
-      // with, and behind a proxy the request's own URL is not that.
-      const { search } = new URL(c.req.url);
-      login = await c.env.immich.finishLogin(c.env.APP_ORIGIN + CALLBACK + search, state, verifier);
-    } catch (err) {
-      // 400 is Immich not knowing the account; anything else is a fault.
-      if (err instanceof ImmichError && err.status === 400) {
-        return c.redirect("/?error=invite_required");
+    if (flow === "connect") {
+      const { library } = c.env.backend;
+      if (!library || c.get("user")?.role !== "admin") return c.json({ error: "Forbidden" }, 403);
+      try {
+        await library.connect(callbackUrl, verifier);
+      } catch (err) {
+        console.error("Could not connect the library", err);
+        const reason = err instanceof BackendError ? err.message : "Please try again";
+        return c.redirect(`/settings?error=${encodeURIComponent(reason)}`);
       }
+      return c.redirect("/settings");
+    }
+
+    let identity: Identity;
+    try {
+      identity = await c.env.backend.finishLogin(callbackUrl, state, verifier);
+    } catch (err) {
+      if (err instanceof UnknownAccountError) return c.redirect("/?error=invite_required");
       console.error("Could not finish sign-in", err);
       return c.redirect("/?error=unavailable");
     }
-    // It has told us who this is. Media goes through the family key, so an Immich session
-    // left open here would be a credential nobody uses.
-    await c.env.immich.logout(login.accessToken).catch(() => {});
 
     const user =
-      (await c.env.db.first<User>("SELECT * FROM users WHERE immich_user_id = ?", login.userId)) ??
-      (await createUser(c, login));
+      (await c.env.db.first<User>("SELECT * FROM users WHERE external_id = ?", identity.id)) ??
+      (await createUser(c, identity));
     if (!user) return c.redirect("/?error=invite_required");
     if (user.role === "disabled") return c.redirect("/?error=account_disabled");
 
-    // Asked for rather than read off the login: on a first sign-in Immich is still
-    // reporting the profile from before it copied the Google picture.
-    const picture = await c.env.immich.profileImage(login.userId).catch(() => null);
-    await picture?.body?.cancel();
-    if (picture) {
+    const picture = await c.env.backend.avatarUrl(identity, user.id);
+    if (picture !== undefined) {
       await c.env.db.run(
         "UPDATE users SET email = ?, avatar_url = ? WHERE id = ?",
-        login.userEmail,
-        picture.ok ? `/api/users/${user.id}/avatar` : null,
+        identity.email.toLowerCase(),
+        picture,
         user.id,
       );
     }
@@ -108,13 +127,13 @@ export function authRoutes(app: Hono<AppEnv>) {
 }
 
 /**
- * An Immich account alone doesn't make someone a member: that takes a live invite for the
+ * A Google or Immich account alone doesn't make someone a member: that takes a live invite for the
  * address, or being the bootstrap admin. The invite is found by email, not by code, so it
  * still works for someone who opens the link in one browser and signs in from another.
  */
-async function createUser(c: Context<AppEnv>, login: LoginResult): Promise<User | null> {
+async function createUser(c: Context<AppEnv>, identity: Identity): Promise<User | null> {
   const db = c.env.db;
-  const email = login.userEmail.toLowerCase();
+  const email = identity.email.toLowerCase();
   const isBootstrap = email === c.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   // The UPDATE is the claim, so two sign-ins racing on one invite can't both win it.
   const invite = await db.first<Invite>(
@@ -128,9 +147,9 @@ async function createUser(c: Context<AppEnv>, login: LoginResult): Promise<User 
   if (!invite && !isBootstrap) return null;
 
   const { id } = await db.run(
-    "INSERT INTO users (immich_user_id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)",
-    login.userId,
-    login.name || invite?.name || email,
+    "INSERT INTO users (external_id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)",
+    identity.id,
+    identity.name || invite?.name || email,
     email,
     isBootstrap ? "admin" : "member",
     now(),

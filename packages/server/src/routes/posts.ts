@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
+import type { Backend } from "../backends/backend.ts";
 import { deletePost } from "../content.ts";
 import type { Db } from "../db.ts";
-import type { Immich } from "../immich.ts";
 import { settle } from "../media.ts";
 import { canSee, editablePost, feedWhere } from "../perms.ts";
 import type { AppEnv, Comment, Media, Post, User } from "../types.ts";
@@ -29,7 +29,7 @@ const AUTHOR_COLS = "u.name AS author_name, u.avatar_url AS author_avatar";
  * the database is recreated and hands the same ids to different photos.
  */
 function mediaView(m: Media) {
-  const url = (kind: string) => `/api/media/${m.id}/${kind}?v=${m.asset_id.slice(0, 8)}`;
+  const url = (kind: string) => `/api/media/${m.id}/${kind}?v=${m.asset_id.slice(-12)}`;
   return {
     display_url: m.ready ? url("preview") : null,
     duration_ms: m.duration_ms,
@@ -45,7 +45,7 @@ function mediaView(m: Media) {
 }
 
 /** Attach author, media, tagged people and liked-by-me to a page of post rows. */
-async function hydrate(db: Db, immich: Immich, rows: PostRow[], user: User) {
+async function hydrate(db: Db, backend: Backend, rows: PostRow[], user: User) {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const [media, people, likes] = await Promise.all([
@@ -65,7 +65,7 @@ async function hydrate(db: Db, immich: Immich, rows: PostRow[], user: User) {
       ...ids,
     ),
   ]);
-  await settle(db, immich, media);
+  await settle(db, backend, media);
   const liked = new Set(likes.map((l) => l.likeable_id));
 
   return rows.map(({ author_name, author_avatar, ...post }) => ({
@@ -159,7 +159,7 @@ export function postRoutes(app: Hono<AppEnv>) {
     return c.json({
       cursor: last && rows.length === limit ? cursorOf(last) : null,
       oldest,
-      posts: await hydrate(c.env.db, c.env.immich, rows, user),
+      posts: await hydrate(c.env.db, c.env.backend, rows, user),
     });
   });
 
@@ -191,7 +191,7 @@ export function postRoutes(app: Hono<AppEnv>) {
       c.req.param("id"),
     );
     if (!row || !canSee(row, user)) return c.json({ error: "Not found" }, 404);
-    const [post] = await hydrate(c.env.db, c.env.immich, [row], user);
+    const [post] = await hydrate(c.env.db, c.env.backend, [row], user);
     const [comments, prev, next] = await Promise.all([
       listComments(c.env.db, row.id, user),
       sibling(c.env.db, row, user, "older", c.req.query("person")),
@@ -225,7 +225,7 @@ export function postRoutes(app: Hono<AppEnv>) {
   app.delete("/api/posts/:id", async (c) => {
     const post = await editablePost(c);
     if (!post) return c.json({ error: "Not found" }, 404);
-    await deletePost(c.env.db, c.env.immich, post.id);
+    await deletePost(c.env.db, c.env.backend, post.id);
     return c.json({ ok: true });
   });
 

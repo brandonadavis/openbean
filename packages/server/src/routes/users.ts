@@ -4,6 +4,12 @@ import type { AppEnv, User } from "../types.ts";
 import { text } from "../util.ts";
 
 export function userRoutes(app: Hono<AppEnv>) {
+  /** Where media is stored, and for Google Photos whose library it is. */
+  app.get("/api/library", requireAdmin, async (c) => {
+    const { library, name } = c.env.backend;
+    return c.json({ account: (await library?.account()) ?? null, backend: name });
+  });
+
   app.get("/api/users", async (c) =>
     c.json(
       await c.env.db.all(
