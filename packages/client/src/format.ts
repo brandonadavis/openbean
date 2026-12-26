@@ -17,12 +17,18 @@ export function ago(iso: string) {
   return "just now";
 }
 
-export const day = (isoDate: string) =>
-  new Date(`${isoDate}T00:00:00`).toLocaleDateString(undefined, {
+/** "Dec 25", with the year when it isn't this one. */
+export function day(isoDate: string) {
+  const date = new Date(`${isoDate}T00:00:00`);
+  return date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
-    year: "numeric",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   });
+}
+
+/** The "YYYY-MM-DD" a moment fell on, here. */
+export const localDate = (iso: string) => new Date(iso).toLocaleDateString("sv");
 
 export const today = () => new Date().toLocaleDateString("sv");
 

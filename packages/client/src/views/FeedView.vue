@@ -1,23 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import PostCard from "../components/PostCard.vue";
 import PostModal from "../components/PostModal.vue";
+import { SHEET_MS, useOpenPost } from "../composables/open-post.ts";
 import { useInfiniteScroll } from "../composables/viewport.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import { type CachedPost, feed, getPost, loadMore, showFeed } from "../stores/posts.ts";
 
 const route = useRoute();
-const router = useRouter();
+const { close, open, openId } = useOpenPost("/posts");
 const sentinel = ref<HTMLElement | null>(null);
 
 const posts = computed(() =>
   feed.ids.map((id) => getPost(id)).filter((post): post is CachedPost => post !== undefined),
 );
-
-/** /posts/:id resolves to this same route, so opening a post never unmounts the feed. */
-const openId = computed(() => (route.params.id ? Number(route.params.id) : null));
 
 /** /posts?person=ID is the feed for one tag. */
 const person = computed(() => Number(route.query.person) || null);
@@ -54,7 +52,7 @@ watch(
       v-for="post in posts"
       :key="post.id"
       :post="post"
-      @open="router.push({ path: `/posts/${post.id}`, query: route.query })"
+      @open="open(post.id)"
     />
 
     <div v-if="!feed.done" ref="sentinel" class="status">
@@ -70,27 +68,16 @@ watch(
       <button class="button" type="button" @click="loadMore">Retry</button>
     </p>
 
-    <!-- <dialog> promotes to the top layer, so this always paints under the modal — no
-         z-index needed. inset:0 stretches it to main's full scrollable height (every post,
-         not just what's currently in the viewport), because iOS leaves the layout viewport
-         full-height when the keyboard shows and can scroll the page to bring a focused
-         field above it, exposing whatever's below the visual viewport otherwise. -->
-    <div v-if="openId" class="page-cover" aria-hidden="true"></div>
-
-    <PostModal
-      v-if="openId"
-      :key="openId"
-      :post-id="openId"
-      @close="router.push({ path: '/posts', query: route.query })"
-    />
+    <Transition name="sheet" :duration="SHEET_MS">
+      <PostModal v-if="openId" :post-id="openId" @close="close" />
+    </Transition>
   </main>
 </template>
 
 <style scoped>
 main {
-  position: relative;
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .filter {
@@ -104,12 +91,6 @@ main {
   gap: var(--space-2);
   font-size: var(--font-size);
   text-decoration: none;
-}
-
-.page-cover {
-  position: absolute;
-  inset: 0;
-  background: var(--color-bg);
 }
 </style>
 

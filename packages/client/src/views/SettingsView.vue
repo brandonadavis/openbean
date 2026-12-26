@@ -119,10 +119,11 @@ const signOut = async () => {
 
 <template>
   <main class="container">
+    <h1>Settings</h1>
     <p v-if="settings.error" class="error settings__error" role="alert">{{ settings.error }}</p>
 
     <section class="settings__section">
-      <h1>Your profile</h1>
+      <h2>Your profile</h2>
       <form class="settings__row" @submit.prevent="saveName">
         <label class="field settings__field">
           <span class="muted">Display name</span>
@@ -138,7 +139,7 @@ const signOut = async () => {
 
     <template v-if="isAdmin">
       <section v-if="library?.backend === 'google'" class="settings__section">
-        <h1>Google Photos</h1>
+        <h2>Google Photos</h2>
         <p v-if="connectError" class="error" role="alert">Couldn't connect: {{ connectError }}</p>
         <p class="muted settings__hint">
           {{
@@ -153,8 +154,8 @@ const signOut = async () => {
       </section>
 
       <section class="settings__section">
-        <h1>Members</h1>
-        <ul class="list">
+        <h2>Members</h2>
+        <ul v-if="settings.users.length" class="list">
           <li v-for="user in settings.users" :key="user.id" class="list__item">
             <div class="list__main">
               <strong>{{ user.name }}</strong>
@@ -176,21 +177,21 @@ const signOut = async () => {
       </section>
 
       <section class="settings__section">
-        <h1>People to tag</h1>
+        <h2>People to tag</h2>
         <p class="muted settings__hint">Who can be tagged in a post. They don't need an account.</p>
-        <ul class="list">
+        <ul v-if="people.length" class="list">
           <li v-for="(person, i) in people" :key="person.id" class="list__item">
             <div class="list__main">
               <strong>{{ person.name }}</strong>
             </div>
-            <button class="button" type="button" :aria-label="`Move ${person.name} up`" :disabled="i === 0"
+            <button class="icon-button" type="button" :aria-label="`Move ${person.name} up`" :disabled="i === 0"
               @click="moveUp(i)">
               <AppIcon name="chevronUp" :size="18" />
             </button>
-            <button class="button" type="button" :aria-label="`Rename ${person.name}`" @click="renamePerson(person)">
+            <button class="icon-button" type="button" :aria-label="`Rename ${person.name}`" @click="renamePerson(person)">
               <AppIcon name="pencil" :size="18" />
             </button>
-            <button class="button button-danger" type="button" :aria-label="`Remove ${person.name}`"
+            <button class="icon-button settings__remove" type="button" :aria-label="`Remove ${person.name}`"
               @click="removePerson(person)">
               <AppIcon name="trash" :size="18" />
             </button>
@@ -207,7 +208,7 @@ const signOut = async () => {
       </section>
 
       <section class="settings__section">
-        <h1>Invites</h1>
+        <h2>Invites</h2>
         <p class="muted settings__hint">
           Each link works once, for the Google account you enter here. Send it to them yourself.
         </p>
@@ -223,7 +224,7 @@ const signOut = async () => {
           </label>
           <button class="button" type="submit">Create invite</button>
         </form>
-        <ul class="list">
+        <ul v-if="settings.invites.length" class="list">
           <li v-for="invite in settings.invites" :key="invite.id" class="list__item">
             <div class="list__main">
               <strong>{{ invite.name }}</strong>
@@ -251,7 +252,7 @@ const signOut = async () => {
     </template>
 
     <section class="settings__section">
-      <h1>Log out</h1>
+      <h2 class="visually-hidden">Log out</h2>
       <button class="button" type="button" @click="signOut">Log out</button>
     </section>
   </main>
@@ -268,6 +269,20 @@ const signOut = async () => {
   align-items: start;
   gap: var(--space-3);
   padding-bottom: var(--space-6);
+}
+
+.settings__section h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+/* Quiet until you go for it: the confirm is what guards against a slip. */
+.settings__remove {
+  color: var(--color-muted);
+}
+
+.settings__remove:hover {
+  color: var(--color-danger);
 }
 
 .settings__hint {
@@ -293,7 +308,10 @@ const signOut = async () => {
 .list {
   width: 100%;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--color-raised);
   list-style: none;
 }
 
@@ -301,8 +319,17 @@ const signOut = async () => {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: 56px;
   padding: var(--space-2) 0;
+}
+
+.list__item + .list__item {
   border-top: var(--border);
+}
+
+/* Icon buttons carry their own space; three in a row don't need more between them. */
+.icon-button + .icon-button {
+  margin-left: calc(var(--space-3) * -1);
 }
 
 .list__main {

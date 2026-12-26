@@ -1,19 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { nextTick, onMounted, ref } from "vue";
 import AppIcon from "../components/AppIcon.vue";
 import PostModal from "../components/PostModal.vue";
+import { SHEET_MS, useOpenPost } from "../composables/open-post.ts";
 import { useInfiniteScroll } from "../composables/viewport.ts";
 import { monthLabel } from "../format.ts";
 import type { IconName } from "../icons.ts";
 import { calendar, getPost, loadMonth, refreshCalendar } from "../stores/posts.ts";
 
-const route = useRoute();
-const router = useRouter();
+const { close, open, openId } = useOpenPost("/calendar");
 const sentinel = ref<HTMLElement | null>(null);
-
-/** /calendar/:id resolves to this same route, so opening a post never unmounts the grid. */
-const openId = computed(() => (route.params.id ? Number(route.params.id) : null));
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -78,7 +74,7 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
             gridColumnStart: cell.start,
           }"
           :disabled="cell.id === undefined"
-          @click="router.push(`/calendar/${cell.id}`)"
+          @click="cell.id !== undefined && open(cell.id)"
         >
           <span class="day__n">{{ cell.n }}</span>
           <AppIcon
@@ -102,7 +98,9 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
     </div>
     <p v-else class="status">That's everything.</p>
 
-    <PostModal v-if="openId" :key="openId" :post-id="openId" @close="router.push('/calendar')" />
+    <Transition name="sheet" :duration="SHEET_MS">
+      <PostModal v-if="openId" :post-id="openId" @close="close" />
+    </Transition>
   </main>
 </template>
 
@@ -169,10 +167,20 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
 /* A post with no photo still covers its square. */
 .day--post {
   background-color: var(--color-accent);
-  color: var(--color-bg);
+  color: var(--color-on-accent);
+  transition: transform 180ms ease-out;
 }
 
-.day--post .day__n {
+.day--post:active {
+  transform: scale(0.95);
+}
+
+/* White over a photo, whatever the theme. */
+.day[style*="url"] {
+  color: #fff;
+}
+
+.day[style*="url"] .day__n {
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 }
 

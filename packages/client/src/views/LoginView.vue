@@ -27,7 +27,8 @@ const loginUrl = computed(() =>
 
 <template>
   <main class="login">
-    <h1>Open Album</h1>
+    <img class="login__mark" src="/icon.svg" alt="" width="88" height="88" />
+    <h1>openbean</h1>
     <p class="muted">A private photo feed for the family.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <a class="button button-primary login__button" :href="loginUrl">Sign in with Google</a>
@@ -36,12 +37,42 @@ const loginUrl = computed(() =>
 
 <style scoped>
 .login {
-  padding: 15vh var(--space-4) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80dvh;
+  padding: 0 var(--space-5);
   text-align: center;
+}
+
+.login p {
+  margin: 0;
+  max-width: 34ch;
+}
+
+.login h1 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+.login .muted {
+  font-size: var(--font-size);
+}
+
+.login .error {
+  margin-top: var(--space-4);
+}
+
+.login__mark {
+  border-radius: 22px;
+  box-shadow: var(--shadow);
 }
 
 .login__button {
   margin-top: var(--space-5);
+  padding: 0 var(--space-5);
   text-decoration: none;
 }
 </style>
