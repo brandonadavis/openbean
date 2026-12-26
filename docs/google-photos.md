@@ -51,8 +51,8 @@ has no hidden place to put them; use an account of its own to keep them out of y
 
 ## Clearing out deleted photos
 
-Google's API can't delete anything. When a post or photo is deleted in openbean, it is added
-to an album called **openbean – deleted**. Now and then, open that album in Google Photos,
+Google's API can't delete anything. When a post or photo is deleted in openbean, it moves
+from the **openbean** album to one called **openbean – deleted**. Now and then, open that album in Google Photos,
 select everything, and choose **Move to trash** (removing from the album is not enough).
 Posting the same file again takes it back out of the album.
 

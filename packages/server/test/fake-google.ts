@@ -99,7 +99,7 @@ export function fakeGoogle() {
         const albums = [...fake.albums.keys()].map((id) => ({ id, title: fake.titles.get(id) }));
         return send(200, { albums });
       }
-      const id = `album-${fake.albums.size}`;
+      const id = `album-${fake.titles.size}`;
       fake.albums.set(id, new Set());
       fake.titles.set(id, body.album.title);
       return send(200, { id });
@@ -108,6 +108,10 @@ export function fakeGoogle() {
     if (change) {
       const album = fake.albums.get(change[1]);
       if (!album) return send(404, {});
+      // All or nothing, like the real one.
+      if (change[2] === "Remove" && body.mediaItemIds.some((id: string) => !album.has(id))) {
+        return send(400, {});
+      }
       for (const id of body.mediaItemIds) album[change[2] === "Add" ? "add" : "delete"](id);
       return send(200, {});
     }

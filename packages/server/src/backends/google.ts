@@ -154,6 +154,23 @@ export function google(config: GoogleConfig): Backend {
     }
   }
 
+  /** Photos that aren't in the album count as removed. Call inside `serial`. */
+  async function removeFromAlbum(title: string, ids: string[]) {
+    try {
+      await api(`/albums/${await album(title, false)}:batchRemoveMediaItems`, {
+        mediaItemIds: ids,
+      });
+    } catch (err) {
+      if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) throw err;
+      if (err.status === 400 && ids.length > 1) {
+        // Google removes all or none, so one that isn't there holds up the rest.
+        for (const id of ids) await removeFromAlbum(title, [id]);
+      } else {
+        console.warn(`${ids} not in "${title}":`, err.message);
+      }
+    }
+  }
+
   // ponytail: one lookup per item not seen in 50 minutes. mediaItems:batchGet takes 50 at
   // a time, if the 10,000 requests/day quota ever gets close.
   async function item(id: string, timeout?: number) {
@@ -187,18 +204,9 @@ export function google(config: GoogleConfig): Backend {
 
       // Identical bytes get the same id back, which may be one a deleted post left behind.
       if (await db.first("SELECT 1 FROM discarded WHERE asset_id = ?", id)) {
-        try {
-          await api(`/albums/${await album(deletedAlbum, false)}:batchRemoveMediaItems`, {
-            mediaItemIds: [id],
-          });
-        } catch (err) {
-          // 400/404: it isn't in the album. Anything else must fail the upload, or the
-          // next clear-out would take a photo that's in a post.
-          if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
-            throw err;
-          }
-          console.warn(`${id} was not in "${deletedAlbum}":`, err.message);
-        }
+        // Failing here must fail the upload, or the next clear-out would take a photo
+        // that's in a post.
+        await removeFromAlbum(deletedAlbum, [id]);
         await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
       }
       // The photo is stored either way, so don't fail the post over its album.
@@ -300,7 +308,9 @@ export function google(config: GoogleConfig): Backend {
       }
       await serial(async () => {
         for (let i = 0; i < ids.length; i += 50) {
-          await addToAlbum(deletedAlbum, ids.slice(i, i + 50));
+          const batch = ids.slice(i, i + 50);
+          await addToAlbum(deletedAlbum, batch);
+          await removeFromAlbum(albumName, batch);
         }
       });
     },

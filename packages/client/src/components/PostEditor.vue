@@ -7,6 +7,7 @@ import { loadPeople, people } from "../stores/people.ts";
 import type { CachedPost } from "../stores/posts.ts";
 import { createPost, savePost } from "../stores/posts.ts";
 import AppIcon from "./AppIcon.vue";
+import BusyOverlay from "./BusyOverlay.vue";
 import PhotoCarousel, { type CarouselImage } from "./PhotoCarousel.vue";
 
 /** With a post it edits in place; without one it composes a new one. */
@@ -39,8 +40,6 @@ const error = ref("");
 const notice = ref("");
 
 const current = computed(() => items.value[index.value]);
-/** Only photos have a byte count to report; a text-only save still spins, just not on one. */
-const hasFiles = computed(() => items.value.some((item) => item.file));
 
 /** Object URLs belong to picked items only; the rest are ordinary paths. */
 function revoke(item: Item) {
@@ -301,15 +300,8 @@ onBeforeUnmount(revokePicked);
       </div>
     </form>
 
-    <div v-if="submitting" class="compose__overlay">
-      <div
-        class="compose__spinner"
-        :class="{ 'compose__spinner--indeterminate': !hasFiles }"
-        :style="hasFiles ? { '--progress': progress * 100 } : {}"
-      >
-        <span v-if="hasFiles">{{ Math.round(progress * 100) }}%</span>
-      </div>
-    </div>
+    <!-- Spins until bytes move: an edit takes photos out before it uploads any. -->
+    <BusyOverlay v-if="submitting" label="Saving" :progress="progress || undefined" />
   </div>
 </template>
 
@@ -492,51 +484,5 @@ onBeforeUnmount(revokePicked);
 .compose__submit {
   flex: 1;
   padding: var(--space-3);
-}
-
-.compose__overlay {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgb(0 0 0 / 0.45);
-  z-index: 100;
-}
-
-.compose__spinner {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  background: conic-gradient(var(--color-accent) calc(var(--progress) * 1%), rgb(255 255 255 / 0.3) 0);
-  transition: background 0.1s linear;
-}
-
-.compose__spinner::before {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  border-radius: 50%;
-  background: var(--color-bg);
-}
-
-.compose__spinner span {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.compose__spinner--indeterminate {
-  background: conic-gradient(var(--color-accent), rgb(255 255 255 / 0.3));
-  animation: compose-spin 0.8s linear infinite;
-}
-
-@keyframes compose-spin {
-  to {
-    transform: rotate(1turn);
-  }
 }
 </style>

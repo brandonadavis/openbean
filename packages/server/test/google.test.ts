@@ -115,7 +115,6 @@ test("sign in, connect, post, delete and repost", async () => {
   // Cleared out, so the counts below are only about what follows.
   for (const [id, ids] of state.albums) {
     if (state.titles.get(id) === "openbean – deleted") ids.clear();
-    else ids.delete([...ids].at(-1) as string);
   }
 
   // Someone else's account can't take over a library that posts depend on.
@@ -128,9 +127,10 @@ test("sign in, connect, post, delete and repost", async () => {
   const inAlbum = (title: string) =>
     [...state.albums].flatMap(([id, ids]) => (state.titles.get(id) === title ? [...ids] : []));
   const deleted = () => inAlbum("openbean – deleted");
-  assert.equal(inAlbum("openbean").length, 2);
+  assert.equal(inAlbum("openbean").length, 1);
   assert.equal(deleted().length, 1);
   await upload("a.jpg", "image/jpeg");
+  assert.equal(inAlbum("openbean").length, 2);
   assert.equal(deleted().length, 0);
 
   // Deleting the album while clearing out is fine: another is made.
@@ -150,4 +150,12 @@ test("sign in, connect, post, delete and repost", async () => {
     assert.equal(res.status, 201);
   }
   assert.equal(inAlbum("openbean").length, 2);
+
+  // One photo already taken out by hand doesn't keep the other in.
+  for (const [id, ids] of state.albums) {
+    if (state.titles.get(id) === "openbean") ids.delete([...ids][0]);
+  }
+  await call(`/api/posts/${again.id}`, cookie, { method: "DELETE" });
+  assert.equal(inAlbum("openbean").length, 0);
+  assert.equal(deleted().length, 4);
 });

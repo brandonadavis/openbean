@@ -14,6 +14,7 @@ import {
 } from "../stores/posts.ts";
 import { currentUser, isAdmin } from "../stores/session.ts";
 import AppIcon from "./AppIcon.vue";
+import BusyOverlay from "./BusyOverlay.vue";
 import PostCard from "./PostCard.vue";
 import PostEditor from "./PostEditor.vue";
 
@@ -28,6 +29,7 @@ const loading = ref(false);
 const draft = ref("");
 const sending = ref(false);
 const editing = ref(false);
+const deleting = ref(false);
 
 const post = computed(() => getPost(props.postId));
 /** The feed already has the post body/photos; only the comments need fetching. */
@@ -73,12 +75,17 @@ async function send() {
 }
 
 async function remove() {
-  if (!post.value || !window.confirm("Delete this post, with its photos and comments?")) return;
+  if (!post.value || deleting.value) return;
+  if (!window.confirm("Delete this post, with its photos and comments?")) return;
+  deleting.value = true;
+  error.value = "";
   try {
     await deletePost(post.value.id);
     dialog.value?.close();
   } catch (err) {
     error.value = (err as Error).message;
+  } finally {
+    deleting.value = false;
   }
 }
 
@@ -243,6 +250,7 @@ onMounted(() => {
         <p v-if="error" class="error modal__error">{{ error }}</p>
       </template>
     </div>
+    <BusyOverlay v-if="deleting" label="Deleting" />
   </dialog>
 </template>
 
