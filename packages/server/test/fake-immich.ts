@@ -27,6 +27,8 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
     aborted: 0,
     /** By email. The callback's `code` is the email signing in. */
     accounts: new Map<string, { id: string; name: string }>(),
+    /** Album id to the ids of the assets in it. */
+    albums: new Map<string, Set<string>>(),
     assets: new Map<string, FakeAsset>(),
     config: {
       oauth: { autoRegister: true, enabled: true } as Record<string, unknown>,
@@ -82,24 +84,18 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
         userId: account.id,
       });
     }
-    if (route === "POST /auth/login") return send(201, { accessToken: "family-session" });
-    if (route === "POST /api-keys") {
-      return send(201, { secret: req.headers.authorization ? "family-key" : "admin-key" });
-    }
     if (route === "POST /auth/logout") {
       fake.logouts += 1;
       return send(200, { successful: true });
     }
 
-    const key = req.headers["x-api-key"];
+    if (req.headers["x-api-key"] !== "api-key") return send(401, { message: "Invalid API key" });
     if (route === "GET /system-config") return send(200, fake.config);
     if (route === "PUT /system-config") {
       fake.config = json();
       return send(200, fake.config);
     }
-    if (route.startsWith("PUT /admin/users/")) return send(200, {});
     if (url.pathname === "/api/admin/users") {
-      if (key !== "admin-key") return send(403, { message: "Missing required permission" });
       if (req.method === "GET") {
         return send(
           200,
@@ -111,7 +107,24 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
       fake.accounts.set(email, { id: randomUUID(), name });
       return send(201, {});
     }
-    if (key !== "family-key") return send(401, { message: "Invalid API key" });
+
+    if (route === "POST /albums") {
+      const id = randomUUID();
+      fake.albums.set(id, new Set());
+      return send(201, { id });
+    }
+    const albumId = /^\/api\/albums\/([^/]+)\/assets$/.exec(url.pathname)?.[1];
+    if (albumId) {
+      const album = fake.albums.get(albumId);
+      if (!album) return send(400, { message: "Not found or no albumAsset.create access" });
+      const results = (json().ids as string[]).map((id) => {
+        if (req.method === "DELETE") return { id, success: album.delete(id) };
+        if (album.has(id)) return { error: "duplicate", id, success: false };
+        album.add(id);
+        return { id, success: true };
+      });
+      return send(200, results);
+    }
 
     if (route === "POST /assets") {
       const boundary = /boundary=(.+)$/.exec(req.headers["content-type"] ?? "")?.[1];

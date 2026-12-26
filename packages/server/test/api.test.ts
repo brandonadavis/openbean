@@ -59,8 +59,8 @@ const json = async (res: Response): Promise<any> => res.json();
 
 before(async () => {
   env.backend = immich({
-    adminKey: "admin-key",
-    familyKey: "family-key",
+    apiKey: "api-key",
+    db: env.db,
     url: await fake.listen(),
   });
   await seed("ada", "admin");
@@ -203,6 +203,9 @@ test("an upload reaches Immich intact and is readable by whoever sees the post",
   const [asset] = [...state.assets.values()].slice(-1);
   assert.deepEqual(asset.bytes, original);
   assert.equal(asset.fields.filename, 'Été "1".jpg');
+  assert.equal(asset.fields.visibility, "archive");
+  const [album] = state.albums.values();
+  assert.ok(album.has(asset.id));
   assert.match(asset.fields.fileCreatedAt, /^\d{4}-.*Z$/);
 
   const [photo] = (await json(await call("bob", `/api/posts/${id}`))).photos;
@@ -479,14 +482,29 @@ test("feed pages by cursor", async () => {
   assert.notEqual(next.posts[0].id, first.posts[0].id);
 });
 
-test("immich-setup configures Immich and hands back both keys", async () => {
-  const url = fake.url();
-  const run = () => setupImmich({ adminKey: "admin-key", publicUrl: "https://photos.test/", url });
-  assert.deepEqual(await run(), {
-    IMMICH_ADMIN_KEY: "admin-key",
-    IMMICH_FAMILY_KEY: "family-key",
+test("a file the account already had leaves the album but is never trashed", async () => {
+  const mine = bytes("from-my-phone");
+  state.assets.set("mine", {
+    bytes: mine,
+    fields: { filename: "a.jpg" },
+    id: "mine",
+    trashed: false,
   });
-  await run(); // again, with the Family user already there
+  // Deleted in Immich, to be made again.
+  state.albums.clear();
+  const id = await newPost("bob");
+  assert.equal((await upload("bob", id, mine)).status, 201);
+  const [album] = state.albums.values();
+  assert.ok(album.has("mine"));
+
+  assert.equal((await call("bob", `/api/posts/${id}`, { method: "DELETE" })).status, 200);
+  assert.equal(album.has("mine"), false);
+  assert.equal(state.assets.get("mine")?.trashed, false);
+});
+
+test("immich-setup configures Immich", async () => {
+  const url = fake.url();
+  await setupImmich({ apiKey: "api-key", publicUrl: "https://photos.test/", url });
   assert.equal(state.config.oauth.autoRegister, false);
   assert.equal(state.config.server.externalDomain, "https://photos.test");
 });

@@ -29,34 +29,38 @@ Start from [`deploy/openbean.yml`](../deploy/openbean.yml). openbean and Immich 
 in common. `IMMICH_URL` should be the internal address, so uploads don't loop out through the
 proxy.
 
-In Immich, signed in as yourself, create an API key with **all** permissions
-(*Account Settings → API Keys*). Then run:
+In Immich, signed in with an **admin** account, create an API key with **all** permissions
+(*Account Settings → API Keys*). Set it as openbean's `IMMICH_API_KEY`. That account holds
+every photo posted.
+
+If Immich doesn't already sign in with Google the way openbean needs, run this once:
 
 ```bash
 docker compose run --rm openbean node src/backends/immich-setup.ts \
-  <that-key> https://immich.example.com <client-id> <client-secret>
+  https://immich.example.com <client-id> <client-secret>
 ```
 
-Leave off the client ID and secret if Immich already signs in with Google. It turns on Google
-sign-in, turns **off** auto-registration (which would give any Google account an Immich
-account), creates a **Family** user that will own every photo, and prints two lines:
-
-```
-IMMICH_ADMIN_KEY=...
-IMMICH_FAMILY_KEY=...
-```
-
-Put them in openbean's environment, delete the all-permissions key, and start openbean:
+It turns on Google sign-in and turns **off** auto-registration (which would give any Google
+account an Immich account). Leave off the client ID and secret if Google sign-in is already
+on. Then start openbean:
 
 ```bash
 docker compose up -d openbean
 ```
 
+## Sharing the photos
+
+The first upload creates an album called **openbean**. Share it in Immich with whoever
+should see the photos there. Note that this shows them everything posted, private posts
+included.
+
+Uploads are archived, so they show in the album but not in your timeline.
+
 ## Good to know
 
-- Nobody signs in as Family day to day, and it should hold nothing else: deleting a post moves
-  its photos to Family's trash. To browse them from your own account, turn on partner sharing
-  from Family to you (reset Family's password under *Users* to sign in as it).
+- Deleting a post moves its photos to the account's trash. A file that was already in your
+  library when it was posted only leaves the album. If your phone backs a photo up *after*
+  you post it, Immich counts that as the same file, so deleting the post trashes it too.
 - Disabling someone in openbean leaves their Immich account alone.
 - openbean is written for Immich **v4** and logs a warning on any other major version.
 - **Backups:** Immich's [database and upload folder](https://docs.immich.app/administration/backup-and-restore),

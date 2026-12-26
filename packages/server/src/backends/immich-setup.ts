@@ -1,26 +1,23 @@
-import { randomBytes } from "node:crypto";
 import { errorFrom } from "./backend.ts";
 
 /**
  * One-time Immich configuration, so nobody has to click through it:
  *
- *   node src/backends/immich-setup.ts <admin-api-key> <public-immich-url> [client-id client-secret]
+ *   node src/backends/immich-setup.ts <public-immich-url> [client-id client-secret]
  *
- * Reaches Immich at IMMICH_URL (or the public URL), and prints the two lines openbean needs.
- * Safe to run again; each run makes new keys.
+ * Uses IMMICH_API_KEY, and reaches Immich at IMMICH_URL (or the public URL). Safe to run
+ * again.
  */
-const FAMILY_EMAIL = "family@openbean.invalid";
-
 export async function setupImmich(opts: {
   url: string;
-  adminKey: string;
+  apiKey: string;
   publicUrl: string;
   clientId?: string;
   clientSecret?: string;
 }) {
   const base = `${opts.url.replace(/\/+$/, "")}/api`;
   const publicUrl = opts.publicUrl.replace(/\/+$/, "");
-  const admin = { "x-api-key": opts.adminKey };
+  const admin = { "x-api-key": opts.apiKey };
 
   async function call<T>(
     method: string,
@@ -60,60 +57,23 @@ export async function setupImmich(opts: {
   }
   config.server.externalDomain = publicUrl;
   await call("PUT", "/system-config", admin, config);
-
-  // Nobody keeps this password: it is only for making the key below.
-  const password = randomBytes(24).toString("base64url");
-  const users = await call<{ id: string; email: string }[]>("GET", "/admin/users", admin);
-  const family = users.find((u) => u.email === FAMILY_EMAIL);
-  if (family) await call("PUT", `/admin/users/${family.id}`, admin, { password });
-  else {
-    await call("POST", "/admin/users", admin, {
-      email: FAMILY_EMAIL,
-      name: "Family",
-      password,
-      quotaSizeInBytes: null,
-      shouldChangePassword: false,
-    });
-  }
-  const { accessToken } = await call<{ accessToken: string }>(
-    "POST",
-    "/auth/login",
-    {},
-    { email: FAMILY_EMAIL, password },
-  );
-  const bearer = { Authorization: `Bearer ${accessToken}` };
-  const familyKey = await call<{ secret: string }>("POST", "/api-keys", bearer, {
-    name: "openbean family",
-    permissions: [
-      "asset.upload",
-      "asset.read",
-      "asset.view",
-      "asset.delete",
-      "userProfileImage.read",
-    ],
-  });
-  await call("POST", "/auth/logout", bearer);
-  const adminKey = await call<{ secret: string }>("POST", "/api-keys", admin, {
-    name: "openbean admin",
-    permissions: ["adminUser.read", "adminUser.create"],
-  });
-  return { IMMICH_ADMIN_KEY: adminKey.secret, IMMICH_FAMILY_KEY: familyKey.secret };
 }
 
 if (import.meta.main) {
-  const [adminKey, publicUrl, clientId, clientSecret] = process.argv.slice(2);
-  if (!adminKey || !publicUrl) {
+  const [publicUrl, clientId, clientSecret] = process.argv.slice(2);
+  const apiKey = process.env.IMMICH_API_KEY;
+  if (!apiKey || !publicUrl) {
     console.error(
-      "Usage: immich-setup.ts <admin-api-key> <public-immich-url> [client-id client-secret]",
+      "Usage: IMMICH_API_KEY=... immich-setup.ts <public-immich-url> [client-id client-secret]",
     );
     process.exit(1);
   }
-  const keys = await setupImmich({
-    adminKey,
+  await setupImmich({
+    apiKey,
     clientId,
     clientSecret,
     publicUrl,
     url: process.env.IMMICH_URL || publicUrl,
   });
-  for (const [name, value] of Object.entries(keys)) console.log(`${name}=${value}`);
+  console.log("Immich is set up.");
 }

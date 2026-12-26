@@ -12,8 +12,7 @@ services:
       - BOOTSTRAP_ADMIN_EMAIL=${OPENBEAN_ADMIN_EMAIL}
       # Container to container: uploads and video never leave the host.
       - IMMICH_URL=http://immich-server:2283
-      - IMMICH_FAMILY_KEY=${OPENBEAN_IMMICH_FAMILY_KEY}
-      - IMMICH_ADMIN_KEY=${OPENBEAN_IMMICH_ADMIN_KEY}
+      - IMMICH_API_KEY=${OPENBEAN_IMMICH_API_KEY}
     volumes:
       - "${PRIMARY_MOUNT}/openbean:/data"
     networks:

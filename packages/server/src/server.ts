@@ -31,8 +31,8 @@ function backend(): Backend {
   }
   if (!optional("IMMICH_URL")) return fail("Set IMMICH_URL or GOOGLE_CLIENT_ID");
   return immich({
-    adminKey: required("IMMICH_ADMIN_KEY"),
-    familyKey: required("IMMICH_FAMILY_KEY"),
+    apiKey: required("IMMICH_API_KEY"),
+    db,
     url: required("IMMICH_URL"),
   });
 }

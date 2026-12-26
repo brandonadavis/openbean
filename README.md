@@ -8,7 +8,7 @@ posts in SQLite and is the only thing family members ever see. Pick one backend:
 - [Immich](./docs/immich.md) v4, self-hosted.
 - [Google Photos](./docs/google-photos.md), with nothing else to run.
 
-- **Posting** goes straight through openbean into one shared account.
+- **Posting** goes straight through openbean into one account.
 - **Media** is only served to people who can see the post it's in.
 - **Accounts** are Google sign-ins. Only an invite makes someone a member.
 
@@ -38,8 +38,8 @@ yarn validate            # biome, with fixes
 ```
 
 No backend to hand? `node packages/server/test/fake-immich.ts` stands in for one on :2283
-and signs you in without Google. In `.env`, set `IMMICH_URL=http://localhost:2283`, `IMMICH_FAMILY_KEY=family-key`,
-`IMMICH_ADMIN_KEY=admin-key` and `BOOTSTRAP_ADMIN_EMAIL=admin@example.com`. It keeps
+and signs you in without Google. In `.env`, set `IMMICH_URL=http://localhost:2283`, `IMMICH_API_KEY=api-key`
+ and `BOOTSTRAP_ADMIN_EMAIL=admin@example.com`. It keeps
 everything in memory, so delete `packages/server/data` when you restart it.
 
 ## Shipping it
