@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { BackendError, type MediaKind, TooLargeError } from "../backends/backend.ts";
 import { classify, discardUnused } from "../media.ts";
 import { editablePost, visiblePost } from "../perms.ts";
-import type { AppEnv, Media } from "../types.ts";
+import type { AppEnv, Media, MediaType } from "../types.ts";
 import { now } from "../util.ts";
 
 const DEFAULT_MAX_MEDIA = 20;
@@ -43,42 +43,88 @@ async function unavailable(c: Context, upstream?: Response) {
     : c.json({ error: "Media is unavailable right now" }, 502);
 }
 
+/** Whether this file may go on this post: the answer if not, else what to do with it. */
+async function admit(c: Context<AppEnv>, name: string, type: string | undefined, size?: number) {
+  const post = await editablePost(c);
+  if (!post) return c.json({ error: "Not found" }, 404);
+
+  const file = classify(type, name);
+  if (!file) return c.json({ error: "Unsupported file format" }, 400);
+
+  const maxMb = Number(c.env.MAX_UPLOAD_MB) || DEFAULT_MAX_MB;
+  const tooLarge = () => c.json({ error: `Files can be at most ${maxMb} MB` }, 413);
+  const maxBytes = maxMb * 1024 * 1024;
+  if (size && size > maxBytes) return tooLarge();
+
+  // ponytail: checked before the upload, not at the insert, so uploads in flight together
+  // can overshoot by a couple. The limit is there for sanity, not for security.
+  const max = Number(c.env.MAX_MEDIA_PER_POST) || DEFAULT_MAX_MEDIA;
+  const count = await c.env.db.first<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM post_media WHERE post_id = ?",
+    post.id,
+  );
+  if ((count?.n ?? 0) >= max)
+    return c.json({ error: `At most ${max} photos and videos per post` }, 400);
+  return { file, maxBytes, post, tooLarge };
+}
+
+/** Records a stored file on its post. */
+async function attach(
+  c: Context<AppEnv>,
+  postId: number,
+  assetId: string,
+  type: MediaType,
+  order: number,
+) {
+  // The post can be deleted while a long upload is still running.
+  if (!(await c.env.db.first("SELECT id FROM posts WHERE id = ?", postId))) {
+    await discardUnused(c.env.db, c.env.backend, [assetId]);
+    return c.json({ error: "Not found" }, 404);
+  }
+  // Same file twice in one post: keep the first.
+  await c.env.db.run(
+    `INSERT OR IGNORE INTO post_media (post_id, asset_id, type, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    postId,
+    assetId,
+    type,
+    order,
+    now(),
+  );
+  const row = await c.env.db.first<Media>(
+    "SELECT * FROM post_media WHERE post_id = ? AND asset_id = ?",
+    postId,
+    assetId,
+  );
+  return c.json({ id: row?.id }, 201);
+}
+
+function failed(c: Context, err: unknown) {
+  console.error("Upload failed", err);
+  const reason = err instanceof BackendError && err.status === 400 ? `: ${err.message}` : "";
+  return c.json({ error: `Could not store the file${reason}` }, 502);
+}
+
+const isOrder = (n: number) => Number.isSafeInteger(n) && n >= 0;
+
 export function mediaRoutes(app: Hono<AppEnv>) {
   /**
    * One file per request, as the raw body, streamed on to the backend. The row is only written
    * once the backend has the file, so an upload that dies leaves nothing behind.
    */
   app.post("/api/posts/:id/media", async (c) => {
-    const post = await editablePost(c);
-    if (!post) return c.json({ error: "Not found" }, 404);
-
     let name = "";
     try {
       name = decodeURIComponent(c.req.header("x-filename") ?? "");
     } catch {
       return c.json({ error: "Invalid file name" }, 400);
     }
-    const file = classify(c.req.header("content-type"), name);
-    if (!file) return c.json({ error: "Unsupported file format" }, 400);
-
-    const maxMb = Number(c.env.MAX_UPLOAD_MB) || DEFAULT_MAX_MB;
-    const tooLarge = () => c.json({ error: `Files can be at most ${maxMb} MB` }, 413);
-    const maxBytes = maxMb * 1024 * 1024;
-    if (Number(c.req.header("content-length")) > maxBytes) return tooLarge();
-
     const order = Number(c.req.query("order") ?? 0);
-    if (!Number.isSafeInteger(order) || order < 0) return c.json({ error: "Invalid order" }, 400);
-
-    // ponytail: checked before the upload, not at the insert, so uploads in flight together
-    // can overshoot by a couple. The limit is there for sanity, not for security.
-    const max = Number(c.env.MAX_MEDIA_PER_POST) || DEFAULT_MAX_MEDIA;
-    const count = await c.env.db.first<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM post_media WHERE post_id = ?",
-      post.id,
-    );
-    if ((count?.n ?? 0) >= max) {
-      return c.json({ error: `At most ${max} photos and videos per post` }, 400);
-    }
+    if (!isOrder(order)) return c.json({ error: "Invalid order" }, 400);
+    const size = Number(c.req.header("content-length")) || undefined;
+    const ok = await admit(c, name, c.req.header("content-type"), size);
+    if (ok instanceof Response) return ok;
+    const { file, maxBytes, post, tooLarge } = ok;
 
     const body = c.req.raw.body;
     if (!body) return c.json({ error: "Empty file" }, 400);
@@ -92,38 +138,51 @@ export function mediaRoutes(app: Hono<AppEnv>) {
         maxBytes,
         mime: file.mime,
         modifiedAt: (Number.isNaN(modified.getTime()) ? new Date() : modified).toISOString(),
-        size: Number(c.req.header("content-length")) || undefined,
+        size,
       });
       assetId = uploaded.id;
     } catch (err) {
       if (err instanceof TooLargeError) return tooLarge();
       if (c.req.raw.signal.aborted) return c.json({ error: "Upload cancelled" }, 400);
-      console.error("Upload failed", err);
-      const reason = err instanceof BackendError && err.status === 400 ? `: ${err.message}` : "";
-      return c.json({ error: `Could not store the file${reason}` }, 502);
+      return failed(c, err);
     }
+    return attach(c, post.id, assetId, file.type, order);
+  });
 
-    // The post can be deleted while a long upload is still running.
-    if (!(await c.env.db.first("SELECT id FROM posts WHERE id = ?", post.id))) {
-      await discardUnused(c.env.db, c.env.backend, [assetId]);
+  /** Where the browser can send a file itself. A null `url` means send it to openbean. */
+  app.post("/api/posts/:id/media/direct", async (c) => {
+    const { name, type, size } = await c.req.json();
+    const ok = await admit(c, String(name ?? ""), String(type ?? ""), Number(size));
+    if (ok instanceof Response) return ok;
+    const { direct } = c.env.backend;
+    if (!direct || !(Number(size) > 0)) return c.json({ url: null });
+    try {
+      return c.json({
+        url: await direct.start({ mime: ok.file.mime, size: Number(size) }, c.env.APP_ORIGIN),
+      });
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  /** The browser has sent the file; `token` is what the storage gave it back. */
+  app.post("/api/posts/:id/media/direct/finish", async (c) => {
+    const { name, type, token, order } = await c.req.json();
+    if (!isOrder(order)) return c.json({ error: "Invalid order" }, 400);
+    const ok = await admit(c, String(name ?? ""), String(type ?? ""));
+    if (ok instanceof Response) return ok;
+    const { direct } = c.env.backend;
+    if (!direct || typeof token !== "string" || !token) {
       return c.json({ error: "Not found" }, 404);
     }
-    // Same file twice in one post: keep the first.
-    await c.env.db.run(
-      `INSERT OR IGNORE INTO post_media (post_id, asset_id, type, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      post.id,
-      assetId,
-      file.type,
-      order,
-      now(),
-    );
-    const row = await c.env.db.first<Media>(
-      "SELECT * FROM post_media WHERE post_id = ? AND asset_id = ?",
-      post.id,
-      assetId,
-    );
-    return c.json({ id: row?.id }, 201);
+    let assetId: string;
+    try {
+      assetId = (await direct.finish(token, ok.file.filename)).id;
+    } catch (err) {
+      return failed(c, err);
+    }
+    console.log(`Stored ${ok.file.filename}, uploaded directly`);
+    return attach(c, ok.post.id, assetId, ok.file.type, order);
   });
 
   app.delete("/api/posts/:id/media/:mediaId", async (c) => {

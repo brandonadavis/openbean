@@ -20,30 +20,67 @@ export const api = {
   put: <T>(path: string, body?: unknown) => req<T>("PUT", path, body),
 };
 
+/** XHR instead of fetch for `onProgress`: fetch has no upload progress event. */
+function send(
+  url: string,
+  headers: Record<string, string>,
+  file: File,
+  onProgress: (loaded: number) => void,
+) {
+  return new Promise<string>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(xhr.responseText);
+      let error = "";
+      try {
+        error = JSON.parse(xhr.responseText).error;
+      } catch {
+        // not JSON — the status is all there is to say
+      }
+      reject(new Error(error || `Upload failed (${xhr.status})`));
+    });
+    xhr.addEventListener("error", () => reject(new Error("The connection was lost")));
+    xhr.send(file);
+  });
+}
+
 /**
- * Sends one photo or video as the raw request body. XHR instead of fetch so `onProgress`
- * can report bytes sent; fetch has no upload progress event.
+ * Sends one photo or video: straight to the storage where the backend allows it, otherwise
+ * (or if that fails) through openbean as the raw request body.
  */
-export function uploadMedia(
+export async function uploadMedia(
   postId: number,
   file: File,
   order: number,
   onProgress: (loaded: number) => void,
 ) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/posts/${postId}/media?order=${order}`);
-    // Header values are Latin-1 only, and file names aren't.
-    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
-    xhr.setRequestHeader("X-Modified-At", String(file.lastModified));
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.responseType = "json";
-    xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
-    xhr.addEventListener("load", () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else reject(new Error(xhr.response?.error ?? `Upload failed (${xhr.status})`));
-    });
-    xhr.addEventListener("error", () => reject(new Error("The connection was lost")));
-    xhr.send(file);
+  const meta = { name: file.name, type: file.type };
+  const { url } = await api.post<{ url: string | null }>(`/posts/${postId}/media/direct`, {
+    ...meta,
+    size: file.size,
   });
+  if (url) {
+    const headers = { "X-Goog-Upload-Command": "upload, finalize", "X-Goog-Upload-Offset": "0" };
+    const token = await send(url, headers, file, onProgress).catch((err) => {
+      console.warn("Direct upload failed, sending through openbean:", err.message);
+    });
+    if (token) {
+      await api.post(`/posts/${postId}/media/direct/finish`, { ...meta, order, token });
+      return;
+    }
+  }
+  await send(
+    `/api/posts/${postId}/media?order=${order}`,
+    {
+      "Content-Type": file.type || "application/octet-stream",
+      // Header values are Latin-1 only, and file names aren't.
+      "X-Filename": encodeURIComponent(file.name),
+      "X-Modified-At": String(file.lastModified),
+    },
+    file,
+    onProgress,
+  );
 }

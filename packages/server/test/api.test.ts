@@ -227,6 +227,15 @@ test("an upload reaches Immich intact and is readable by whoever sees the post",
   assert.equal((await call("bob", `/api/media/${photo.id}/video`)).status, 404);
 });
 
+test("Immich takes no direct uploads", async () => {
+  const id = await newPost("bob");
+  const res = await call("bob", `/api/posts/${id}/media/direct`, {
+    body: JSON.stringify({ name: "a.jpg", size: 10, type: "image/jpeg" }),
+    method: "POST",
+  });
+  assert.deepEqual(await json(res), { url: null });
+});
+
 test("videos stream in ranges", async () => {
   const id = await newPost("bob");
   const original = bytes("video");

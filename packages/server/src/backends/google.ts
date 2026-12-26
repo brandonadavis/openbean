@@ -170,6 +170,45 @@ export function google(config: GoogleConfig): Backend {
     return baseUrl;
   }
 
+  /** Turns uploaded bytes into a photo in the library. */
+  function create(uploadToken: string, filename: string) {
+    return serial(async () => {
+      const { newMediaItemResults } = await api<{
+        newMediaItemResults: {
+          status?: { code?: number; message?: string };
+          mediaItem?: { id: string };
+        }[];
+      }>("/mediaItems:batchCreate", {
+        newMediaItems: [{ simpleMediaItem: { fileName: filename, uploadToken } }],
+      });
+      const [result] = newMediaItemResults;
+      const id = result?.mediaItem?.id;
+      if (!id) throw new BackendError(400, result?.status?.message ?? "Google refused the file");
+
+      // Identical bytes get the same id back, which may be one a deleted post left behind.
+      if (await db.first("SELECT 1 FROM discarded WHERE asset_id = ?", id)) {
+        try {
+          await api(`/albums/${await album(deletedAlbum, false)}:batchRemoveMediaItems`, {
+            mediaItemIds: [id],
+          });
+        } catch (err) {
+          // 400/404: it isn't in the album. Anything else must fail the upload, or the
+          // next clear-out would take a photo that's in a post.
+          if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
+            throw err;
+          }
+          console.warn(`${id} was not in "${deletedAlbum}":`, err.message);
+        }
+        await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
+      }
+      // The photo is stored either way, so don't fail the post over its album.
+      await addToAlbum(albumName, [id]).catch((err) =>
+        console.warn(`Could not add ${id} to "${albumName}":`, err.message),
+      );
+      return { id };
+    });
+  }
+
   function authorizeUrl(
     redirectUri: string,
     state: string,
@@ -225,6 +264,29 @@ export function google(config: GoogleConfig): Backend {
       if (!email) return "Google Photos: not connected yet. Sign in as an admin, open Settings.";
       await accessToken();
       return `Google Photos: connected as ${email}`;
+    },
+
+    direct: {
+      finish: create,
+      async start({ mime, size }, origin) {
+        const res = await fetch(`${endpoints.api}/uploads`, {
+          headers: {
+            Authorization: `Bearer ${await accessToken()}`,
+            // Google answers the browser's upload for this origin.
+            Origin: origin,
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Content-Type": mime,
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-Raw-Size": String(size),
+          },
+          method: "POST",
+          signal: AbortSignal.timeout(CALL_TIMEOUT),
+        });
+        const body = await res.text();
+        const url = res.headers.get("x-goog-upload-url");
+        if (!res.ok || !url) throw errorFrom(res.status, body);
+        return url;
+      },
     },
 
     async discard(ids) {
@@ -336,41 +398,7 @@ export function google(config: GoogleConfig): Backend {
       if (file.size) headers["Content-Length"] = file.size;
       const uploadToken = await postStream(`${endpoints.api}/uploads`, headers, capped(file));
 
-      return serial(async () => {
-        const { newMediaItemResults } = await api<{
-          newMediaItemResults: {
-            status?: { code?: number; message?: string };
-            mediaItem?: { id: string };
-          }[];
-        }>("/mediaItems:batchCreate", {
-          newMediaItems: [{ simpleMediaItem: { fileName: file.filename, uploadToken } }],
-        });
-        const [result] = newMediaItemResults;
-        const id = result?.mediaItem?.id;
-        if (!id) throw new BackendError(400, result?.status?.message ?? "Google refused the file");
-
-        // Identical bytes get the same id back, which may be one a deleted post left behind.
-        if (await db.first("SELECT 1 FROM discarded WHERE asset_id = ?", id)) {
-          try {
-            await api(`/albums/${await album(deletedAlbum, false)}:batchRemoveMediaItems`, {
-              mediaItemIds: [id],
-            });
-          } catch (err) {
-            // 400/404: it isn't in the album. Anything else must fail the upload, or the
-            // next clear-out would take a photo that's in a post.
-            if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
-              throw err;
-            }
-            console.warn(`${id} was not in "${deletedAlbum}":`, err.message);
-          }
-          await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
-        }
-        // The photo is stored either way, so don't fail the post over its album.
-        await addToAlbum(albumName, [id]).catch((err) =>
-          console.warn(`Could not add ${id} to "${albumName}":`, err.message),
-        );
-        return { id };
-      });
+      return create(uploadToken, file.filename);
     },
   };
 }

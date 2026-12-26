@@ -68,6 +68,8 @@ try:
 
 ## Limits
 
+- Browsers send files straight to Google, not through openbean. If that fails, the file goes
+  through openbean instead, and the browser console says why.
 - openbean only sees photos it uploaded, never the rest of the account.
 - Photos count against the account's storage. Google takes photos up to 200 MB and videos
   up to 20 GB.

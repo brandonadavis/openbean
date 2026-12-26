@@ -27,6 +27,13 @@ export interface Backend {
   upload(file: Upload): Promise<{ id: string }>;
   /** Null while the backend is still processing. */
   info(id: string): Promise<MediaInfo | null>;
+  /** Set when the browser can send a file to the storage itself, sparing openbean the bytes. */
+  direct?: {
+    /** A one-off URL that takes this file's bytes and answers with a token. */
+    start(file: { mime: string; size: number }, origin: string): Promise<string>;
+    /** Stores what was sent there, as `upload` would. */
+    finish(token: string, filename: string): Promise<{ id: string }>;
+  };
   /** A rendition or video, unread. */
   fetch(
     id: string,

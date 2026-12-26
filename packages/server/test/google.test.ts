@@ -97,6 +97,27 @@ test("sign in, connect, post, delete and repost", async () => {
   const part = await call(video.video_url, cookie, { headers: { range: "bytes=0-4" } });
   assert.deepEqual([part.status, await part.text()], [206, "bytes"]);
 
+  // The browser sends the bytes to Google itself, then says what it got back.
+  const send = (path: string, body: object) =>
+    call(`/api/posts/${post.id}/media/${path}`, cookie, {
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+  const meta = { name: "direct.jpg", type: "image/jpeg" };
+  const { url } = await json(await send("direct", { ...meta, size: 6 }));
+  const token = await (await fetch(url, { body: "direct", method: "POST" })).text();
+  assert.equal((await send("direct/finish", { ...meta, order: 2, token })).status, 201);
+  const added = (await read())[2];
+  assert.equal(await (await call(added.thumb_url, cookie)).text(), "direct");
+  assert.equal((await send("direct", { ...meta, size: 3e12 })).status, 413);
+  await call(`/api/posts/${post.id}/media/${added.id}`, cookie, { method: "DELETE" });
+  // Cleared out, so the counts below are only about what follows.
+  for (const [id, ids] of state.albums) {
+    if (state.titles.get(id) === "openbean – deleted") ids.clear();
+    else ids.delete([...ids].at(-1) as string);
+  }
+
   // Someone else's account can't take over a library that posts depend on.
   const other = await through("/api/auth/google/connect", "other@example.com", cookie);
   assert.match(other.location ?? "", /different%20Google%20account/);

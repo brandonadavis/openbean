@@ -63,9 +63,24 @@ export function fakeGoogle() {
       );
     }
 
+    // A resumable session takes no token: its URL is the permission.
+    const session = /^\/session\/(\w+)$/.exec(at.pathname)?.[1];
+    if (session) {
+      const upload = uploads.get(session);
+      if (!upload) return send(404, {});
+      upload.bytes = raw;
+      return res.writeHead(200).end(session);
+    }
+
     if (req.headers.authorization !== "Bearer access") return send(401, {});
     if (at.pathname === "/uploads") {
       const token = `token-${uploads.size}`;
+      if (req.headers["x-goog-upload-command"] === "start") {
+        const mime = String(req.headers["x-goog-upload-content-type"]);
+        uploads.set(token.replace("-", "_"), { bytes: raw, mime });
+        const session = `${url}/session/${token.replace("-", "_")}`;
+        return res.writeHead(200, { "X-Goog-Upload-URL": session }).end();
+      }
       uploads.set(token, { bytes: raw, mime: String(req.headers["x-goog-upload-content-type"]) });
       return res.writeHead(200).end(token);
     }
