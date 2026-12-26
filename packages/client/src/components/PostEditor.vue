@@ -326,7 +326,9 @@ onBeforeUnmount(revokePicked);
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
-  background: rgb(255 255 255 / 0.85);
+  border: 0;
+  background: rgb(255 255 255 / 0.88);
+  color: #211d18;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
@@ -365,7 +367,7 @@ onBeforeUnmount(revokePicked);
 .chip[aria-pressed="true"] {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: var(--color-bg);
+  color: var(--color-on-accent);
 }
 
 .thumbs {
@@ -397,7 +399,7 @@ onBeforeUnmount(revokePicked);
 }
 
 .thumbs__item--active {
-  border-color: var(--color-accent);
+  border: 2px solid var(--color-accent);
 }
 
 .thumbs__item img {
@@ -454,7 +456,8 @@ onBeforeUnmount(revokePicked);
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--color-bg);
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
   transition: transform 0.15s;
 }
 

@@ -24,6 +24,9 @@ function cachePost(post: PostView | PostDetail): CachedPost {
 
 export const getPost = (id: number) => cache.get(id);
 
+/** Half-typed comments by post id. Outlives the modal, so closing it doesn't lose one. */
+export const drafts = reactive(new Map<number, string>());
+
 export const feed = reactive({
   cursor: null as string | null,
   done: false,

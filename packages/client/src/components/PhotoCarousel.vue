@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { SHEET_MS } from "../composables/open-post.ts";
 import { useVisible } from "../composables/viewport.ts";
 import AppIcon from "./AppIcon.vue";
 
@@ -122,9 +123,20 @@ const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
  */
 const vRelease = {
   beforeUnmount: (el: HTMLImageElement) => {
-    el.src = BLANK;
+    const release = () => {
+      el.src = BLANK;
+    };
+    // A dialog is still on screen, sliding away, for a moment after it unmounts.
+    if (el.closest("dialog")) setTimeout(release, SHEET_MS.leave + 50);
+    else release();
   },
 };
+
+/** Fades a photo in over its placeholder. */
+const reveal = (event: Event) => (event.target as HTMLElement).classList.add("loaded");
+
+/** More dots than this and they stop being countable. */
+const MAX_DOTS = 10;
 
 /** The same for a video, which would otherwise keep downloading too. */
 const vStop = {
@@ -220,6 +232,7 @@ watch(
             :key="image.display_url"
             :src="image.display_url"
             :alt="alt"
+            @load="reveal"
             @error="image.display_url && broken.add(image.display_url)"
           />
           <p v-if="image.ready === false" class="carousel__note">Processing…</p>
@@ -267,7 +280,22 @@ watch(
       >
         <AppIcon name="chevronRight" :size="20" />
       </button>
-      <p class="carousel__count">{{ index + 1 }} / {{ images.length }}</p>
+      <p
+        v-if="playing === null"
+        class="carousel__count"
+        :class="{ 'carousel__count--dots': images.length <= MAX_DOTS }"
+      >
+        <template v-if="images.length <= MAX_DOTS">
+          <span class="visually-hidden">Photo {{ index + 1 }} of {{ images.length }}</span>
+          <span
+            v-for="(image, i) in images"
+            :key="image.id"
+            class="carousel__dot"
+            :class="{ 'carousel__dot--on': i === index }"
+          ></span>
+        </template>
+        <template v-else>{{ index + 1 }} / {{ images.length }}</template>
+      </p>
     </template>
   </div>
 </template>
@@ -275,9 +303,6 @@ watch(
 <style scoped>
 .carousel {
   position: relative;
-  background: var(--color-surface);
-  margin: 16px;
-  margin-bottom: 0;
 }
 
 .carousel__track {
@@ -291,7 +316,8 @@ watch(
   /* Keep a sideways flick off the browser's back gesture. */
   overscroll-behavior-x: none;
   scrollbar-width: none;
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 /* Snap only when there is something to snap between — a single-photo card has no
@@ -321,6 +347,15 @@ watch(
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.carousel__slide img {
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+
+.carousel__slide img.loaded {
+  opacity: 1;
 }
 
 .carousel__slide video {
@@ -369,8 +404,11 @@ watch(
   padding: var(--space-2);
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.85);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  background: rgb(255 255 255 / 0.88);
+  /* Sits on a photo, so it looks the same in either theme. */
+  color: #211d18;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  transition: opacity 180ms ease-out;
 }
 
 .carousel__arrow:disabled {
@@ -398,13 +436,33 @@ watch(
 
 .carousel__count {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
   margin: 0;
   padding: 2px var(--space-2);
   border-radius: 999px;
-  background: rgb(0 0 0 / 0.55);
+  background: rgb(0 0 0 / 0.4);
   color: #fff;
   font-size: var(--font-size-sm);
+  pointer-events: none;
+}
+
+.carousel__count--dots {
+  display: flex;
+  gap: 5px;
+  padding: 6px var(--space-2);
+}
+
+.carousel__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.5);
+  transition: background 180ms ease-out;
+}
+
+.carousel__dot--on {
+  background: #fff;
 }
 </style>

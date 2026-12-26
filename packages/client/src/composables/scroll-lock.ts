@@ -17,6 +17,17 @@ export function useScrollLock() {
   const set = (overflow: string) => {
     for (const el of [document.documentElement, document.body]) el.style.overflow = overflow;
   };
-  onMounted(() => set("hidden"));
-  onBeforeUnmount(() => set(""));
+  const root = document.documentElement;
+  onMounted(() => {
+    // Swaps the gutter reserved for a classic scrollbar for padding of the same width: a
+    // dialog's backdrop doesn't reach over a gutter, and left a bright strip beside it.
+    root.style.paddingRight = `${window.innerWidth - root.getBoundingClientRect().width}px`;
+    root.style.scrollbarGutter = "auto";
+    set("hidden");
+  });
+  onBeforeUnmount(() => {
+    root.style.paddingRight = "";
+    root.style.scrollbarGutter = "";
+    set("");
+  });
 }

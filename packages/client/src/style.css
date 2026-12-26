@@ -1,13 +1,18 @@
 /* Theme. Everything below draws from these — tune here, not in components. */
 :root {
-  --color-bg: #ffffff;
-  --color-surface: #faf9f7;
-  --color-border: #e4e1db;
-  --color-text: #1b1b19;
-  --color-muted: #6f6c66;
-  --color-accent: #2a2a28;
+  --color-bg: #fdfbf8;
+  /* Fields, bubbles, empty squares: a step back from the page. */
+  --color-surface: #f4efe8;
+  /* Menus and grouped lists: a step forward. */
+  --color-raised: #ffffff;
+  --color-border: #e7e0d6;
+  --color-text: #211d18;
+  --color-muted: #726a60;
+  --color-accent: #ad4f27;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #f7e6dc;
   /* The bottom bar, laid over scrolling content the way a native tab bar is. */
-  --color-bg-translucent: rgb(255 255 255 / 0.72);
+  --color-bg-translucent: rgb(253 251 248 / 0.76);
   --color-like: #e0245e;
   --color-danger: #b3261e;
 
@@ -29,11 +34,14 @@
   --line-height: 1.45;
 
   --radius: 12px;
+  --radius-lg: 20px;
+  --shadow: 0 6px 24px rgb(60 40 20 / 0.14);
+  --shadow-lg: 0 24px 80px rgb(0 0 0 / 0.35);
   --border: 1px solid var(--color-border);
   --nav-height: 58px;
   --content-width: 580px;
   /* Apple's minimum comfortable touch target. */
-  --tap-target: 38px;
+  --tap-target: 44px;
 
   /* Zero on a desktop browser, so these are safe to use unconditionally. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -41,9 +49,28 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
 
-  /* No dark palette yet; say so, or the UA renders form controls and scrollbars for a
-     scheme this stylesheet doesn't have colours for. */
-  color-scheme: light;
+  color-scheme: light dark;
+}
+
+/* Keep --color-bg in step with the theme-color tags in index.html. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #171411;
+    --color-surface: #262119;
+    --color-raised: #211c17;
+    --color-border: #3a332a;
+    --color-text: #f3ede4;
+    --color-muted: #a89e91;
+    --color-accent: #ee9467;
+    --color-on-accent: #2a1206;
+    --color-accent-soft: #42291c;
+    --color-bg-translucent: rgb(23 20 17 / 0.76);
+    --color-like: #ff5c8a;
+    --color-danger: #ff8f85;
+    --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
+    /* A shadow hardly shows on a dark page, so an edge does its job. */
+    --shadow-lg: 0 0 0 1px var(--color-border), 0 24px 80px rgb(0 0 0 / 0.6);
+  }
 }
 
 *,
@@ -190,7 +217,9 @@ select,
 }
 
 .container h1 {
-  margin-top: 0;
+  margin: var(--space-2) 0 var(--space-5);
+  font-size: 1.5rem;
+  letter-spacing: -0.015em;
 }
 
 /* Desktop: the bottom bar becomes a rail in the left margin. Three columns with equal
@@ -235,10 +264,9 @@ select,
   border: var(--border);
   border-radius: var(--radius);
   background: var(--color-surface);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   min-height: var(--tap-target);
   white-space: nowrap;
-  font-size: var(--font-size-lg);
 }
 
 /* Touch has no hover to preview a press with, so the press itself has to answer. Instant
@@ -246,8 +274,8 @@ select,
 .button,
 .button-bare {
   transition: opacity 180ms ease-out;
-  font-size: var(--font-size-lg);
-  font-weight: 400;
+  font-size: var(--font-size);
+  font-weight: 500;
 }
 
 .button:active:not(:disabled),
@@ -264,7 +292,69 @@ select,
 .button-primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: var(--color-bg);
+  color: var(--color-on-accent);
+}
+
+/* A round, bare, finger-sized button for a lone icon. */
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 180ms ease-out,
+    opacity 180ms ease-out;
+}
+
+.icon-button:active:not(:disabled) {
+  opacity: 0.55;
+  transition-duration: 0s;
+}
+
+.icon-button:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/* Guarded, or iOS leaves the last one tapped looking hovered. */
+@media (hover: hover) {
+  .icon-button:hover:not(:disabled) {
+    background: var(--color-surface);
+  }
+}
+
+/* A row in an OverflowMenu. */
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-target);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+
+.menu-item:active {
+  background: var(--color-surface);
+}
+
+@media (hover: hover) {
+  .menu-item:hover {
+    background: var(--color-surface);
+  }
+}
+
+.menu-item--danger {
+  color: var(--color-danger);
 }
 
 .button-danger {
@@ -301,25 +391,12 @@ select,
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--tap-target);
   line-height: 1;
 }
 
 .action--liked {
   color: var(--color-like);
-}
-
-/* An <img>, or a span showing the initial when there is no picture. Size it locally. */
-.avatar {
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.avatar--blank {
-  display: grid;
-  place-items: center;
-  background: var(--color-surface);
-  border: var(--border);
-  text-transform: uppercase;
 }
 
 /* A heading or label that only a screen reader needs. */

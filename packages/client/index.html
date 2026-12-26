@@ -3,21 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <!-- viewport-fit=cover lets the page paint into the notch/home-indicator margins;
-         everything that needs to stay clear of them uses env(safe-area-inset-*). -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+         everything that needs to stay clear of them uses env(safe-area-inset-*).
+         interactive-widget has Android shrink the page for the keyboard, which keeps the
+         comment box above it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <!-- Tints the iOS standalone status bar and the Android address bar. Matches
-         --color-bg: a dark strip above a white app reads as a web page, not an app. -->
-    <meta name="theme-color" content="#ffffff" />
+         --color-bg: a strip of another shade above the app reads as a web page, not an app. -->
+    <meta name="theme-color" content="#fdfbf8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171411" media="(prefers-color-scheme: dark)" />
 
     <!-- Installed-app hints. `apple-mobile-web-app-capable` is the legacy spelling of
          the manifest's display:standalone and is still what older iOS reads. -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <!-- The home screen label; without it iOS uses <title>, which is longer. -->
-    <meta name="apple-mobile-web-app-title" content="Album" />
+    <!-- The home screen label. -->
+    <meta name="apple-mobile-web-app-title" content="openbean" />
 
-    <title>Open Album</title>
+    <title>openbean</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <!-- iOS never rasterises an SVG for the home screen — with only the manifest's SVG
          it falls back to a screenshot of the page. Rendered by scripts/render-icons.mjs. -->

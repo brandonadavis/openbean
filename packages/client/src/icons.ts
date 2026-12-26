@@ -1,5 +1,6 @@
 /** Feather-style 24×24 outline paths (MIT). Stroked, not filled, unless `filled` is set. */
 export const ICONS = {
+  arrowUp: ["M12 19V5", "M5 12l7-7 7 7"],
   calendar: [
     "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
     "M16 2v4",
@@ -22,10 +23,10 @@ export const ICONS = {
   ],
   home: ["M3 9.5 12 3l9 6.5V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"],
   image: ["M3 5h18v14H3z", "M8.5 11a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z", "M21 16l-5-5-6 6"],
-  moreVertical: [
+  more: [
     "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
-    "M12 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
-    "M12 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M19 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   ],
   pencil: ["M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16z", "M14 6l4 4"],
   /** Use it `filled`. */
