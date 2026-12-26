@@ -27,6 +27,7 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
     aborted: 0,
     /** By email. The callback's `code` is the email signing in. */
     accounts: new Map<string, { id: string; name: string }>(),
+    albumNames: new Map<string, string>(),
     /** Album id to the ids of the assets in it. */
     albums: new Map<string, Set<string>>(),
     assets: new Map<string, FakeAsset>(),
@@ -108,9 +109,18 @@ export function fakeImmich(opts: { settleMs?: number; email?: string } = {}) {
       return send(201, {});
     }
 
+    if (route === "GET /albums") {
+      return send(
+        200,
+        [...fake.albums.keys()]
+          .map((id) => ({ albumName: fake.albumNames.get(id), id }))
+          .filter((a) => a.albumName === url.searchParams.get("name")),
+      );
+    }
     if (route === "POST /albums") {
       const id = randomUUID();
       fake.albums.set(id, new Set());
+      fake.albumNames.set(id, json().albumName);
       return send(201, { id });
     }
     const albumId = /^\/api\/albums\/([^/]+)\/assets$/.exec(url.pathname)?.[1];

@@ -42,6 +42,13 @@ hold the photos; it can be yours, or one made for the family.
 
 Once posts exist, you can reconnect the same account but not switch to another.
 
+## The album
+
+Uploads go into an album called **openbean**, made on the first upload. Set `ALBUM_NAME` to
+call it something else. A new name only applies to new uploads, and renames the deleted
+album below to match. The photos are also in the account's main library, as Google Photos
+has no hidden place to put them; use an account of its own to keep them out of yours.
+
 ## Clearing out deleted photos
 
 Google's API can't delete anything. When a post or photo is deleted in openbean, it is added

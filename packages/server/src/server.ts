@@ -19,11 +19,13 @@ const db = sqlite(process.env.SQLITE_PATH ?? "data/openbean.db", "migrations");
 
 /** Which backend is whichever one is configured. */
 function backend(): Backend {
+  const albumName = optional("ALBUM_NAME");
   if (optional("IMMICH_URL") && optional("GOOGLE_CLIENT_ID")) {
     return fail("Set IMMICH_URL or GOOGLE_CLIENT_ID, not both");
   }
   if (optional("GOOGLE_CLIENT_ID")) {
     return google({
+      albumName,
       clientId: required("GOOGLE_CLIENT_ID"),
       clientSecret: required("GOOGLE_CLIENT_SECRET"),
       db,
@@ -31,6 +33,7 @@ function backend(): Backend {
   }
   if (!optional("IMMICH_URL")) return fail("Set IMMICH_URL or GOOGLE_CLIENT_ID");
   return immich({
+    albumName,
     apiKey: required("IMMICH_API_KEY"),
     db,
     url: required("IMMICH_URL"),

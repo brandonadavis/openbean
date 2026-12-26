@@ -104,7 +104,10 @@ test("sign in, connect, post, delete and repost", async () => {
   const remove = () =>
     call(`/api/posts/${post.id}/media/${photo.id}`, cookie, { method: "DELETE" });
   await remove();
-  const deleted = () => [...state.albums.values()].flatMap((ids) => [...ids]);
+  const inAlbum = (title: string) =>
+    [...state.albums].flatMap(([id, ids]) => (state.titles.get(id) === title ? [...ids] : []));
+  const deleted = () => inAlbum("openbean – deleted");
+  assert.equal(inAlbum("openbean").length, 2);
   assert.equal(deleted().length, 1);
   await upload("a.jpg", "image/jpeg");
   assert.equal(deleted().length, 0);
@@ -113,4 +116,17 @@ test("sign in, connect, post, delete and repost", async () => {
   state.albums.clear();
   await call(`/api/posts/${post.id}`, cookie, { method: "DELETE" });
   assert.equal(deleted().length, 2);
+
+  // A new database finds the album already there, rather than making a second.
+  const again = await json(await call("/api/posts", cookie, { body: "{}", method: "POST" }));
+  for (const name of ["c.jpg", "d.jpg"]) {
+    await env.db.run("DELETE FROM settings WHERE key LIKE 'google_album:%'");
+    const res = await call(`/api/posts/${again.id}/media`, cookie, {
+      body: name,
+      headers: { "content-type": "image/jpeg", "x-filename": name },
+      method: "POST",
+    });
+    assert.equal(res.status, 201);
+  }
+  assert.equal(inAlbum("openbean").length, 2);
 });

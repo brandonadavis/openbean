@@ -16,11 +16,14 @@ import {
  * its API. Written against v4.0.1, using only endpoints its OpenAPI spec marks Stable.
  */
 
-/** Everything openbean uploads goes in here, to be shared with other Immich users. */
-export const ALBUM = "openbean";
-
 /** `apiKey` belongs to an admin: invites create accounts. */
-export type ImmichConfig = { url: string; apiKey: string; db: Db };
+export type ImmichConfig = {
+  url: string;
+  apiKey: string;
+  db: Db;
+  /** Everything uploaded goes in this album, to be shared with other Immich users. */
+  albumName?: string;
+};
 type Asset = {
   thumbhash: string | null;
   width: number | null;
@@ -56,7 +59,7 @@ async function* multipart(boundary: string, fields: Record<string, string>, file
   yield Buffer.from(`\r\n--${boundary}--\r\n`);
 }
 
-export function immich({ url, apiKey, db }: ImmichConfig): Backend {
+export function immich({ url, apiKey, db, albumName = "openbean" }: ImmichConfig): Backend {
   const base = `${url.replace(/\/+$/, "")}/api`;
   const auth = { "x-api-key": apiKey };
 
@@ -89,12 +92,19 @@ export function immich({ url, apiKey, db }: ImmichConfig): Backend {
   const restore = (ids: string[]) =>
     call("POST", "/trash/restore/assets", { body: { ids }, headers: auth });
 
-  async function createAlbum() {
-    const { id } = await call<{ id: string }>("POST", "/albums", {
-      body: { albumName: ALBUM },
-      headers: auth,
-    });
-    await db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('immich_album_id', ?)", id);
+  const albumKey = `immich_album:${albumName}`;
+
+  /** The account's album of that name, made if there isn't one. */
+  async function findOrCreateAlbum() {
+    const found = await call<{ id: string; albumName: string }[]>(
+      "GET",
+      `/albums?${new URLSearchParams({ isOwned: "true", name: albumName })}`,
+      { headers: auth },
+    );
+    const { id } =
+      found.find((a) => a.albumName === albumName) ??
+      (await call<{ id: string }>("POST", "/albums", { body: { albumName }, headers: auth }));
+    await db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", albumKey, id);
     return id;
   }
 
@@ -102,10 +112,11 @@ export function immich({ url, apiKey, db }: ImmichConfig): Backend {
   let creating: Promise<string> | null = null;
   async function album(fresh = false) {
     const known = await db.first<{ value: string }>(
-      "SELECT value FROM settings WHERE key = 'immich_album_id'",
+      "SELECT value FROM settings WHERE key = ?",
+      albumKey,
     );
     if (known && !fresh) return known.value;
-    creating ??= createAlbum().finally(() => {
+    creating ??= findOrCreateAlbum().finally(() => {
       creating = null;
     });
     return creating;

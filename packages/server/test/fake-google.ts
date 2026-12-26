@@ -14,6 +14,7 @@ export function fakeGoogle() {
     /** Scopes left unticked on the consent screen. */
     partialConsent: false,
     processing: false,
+    titles: new Map<string, string>(),
   };
   const uploads = new Map<string, { bytes: Buffer; mime: string }>();
   let url = "";
@@ -79,8 +80,13 @@ export function fakeGoogle() {
       return send(200, { newMediaItemResults: [{ mediaItem: { id } }] });
     }
     if (at.pathname === "/albums") {
+      if (req.method === "GET") {
+        const albums = [...fake.albums.keys()].map((id) => ({ id, title: fake.titles.get(id) }));
+        return send(200, { albums });
+      }
       const id = `album-${fake.albums.size}`;
       fake.albums.set(id, new Set());
+      fake.titles.set(id, body.album.title);
       return send(200, { id });
     }
     const change = /^\/albums\/([^:]+):batch(Add|Remove)MediaItems$/.exec(at.pathname);

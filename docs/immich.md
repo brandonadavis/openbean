@@ -50,7 +50,7 @@ docker compose up -d openbean
 
 ## Sharing the photos
 
-The first upload creates an album called **openbean**. Share it in Immich with whoever
+The first upload creates an album called **openbean** (set `ALBUM_NAME` to change it). Share it in Immich with whoever
 should see the photos there. Note that this shows them everything posted, private posts
 included.
 

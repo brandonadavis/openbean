@@ -15,8 +15,6 @@ import {
  * album for a person to clear out.
  */
 
-export const DELETED_ALBUM = "openbean – deleted";
-
 const SCOPE = "https://www.googleapis.com/auth/photoslibrary.";
 const SCOPES = ["appendonly", "readonly.appcreateddata", "edit.appcreateddata"].map(
   (s) => SCOPE + s,
@@ -37,6 +35,8 @@ export type GoogleConfig = {
   clientId: string;
   clientSecret: string;
   db: Db;
+  /** Uploads go in this album, and "<name> – deleted" collects what no post uses. */
+  albumName?: string;
   /** For tests. */
   endpoints?: typeof GOOGLE;
 };
@@ -53,7 +53,9 @@ type Tokens = {
   scope?: string;
 };
 
-export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: GoogleConfig): Backend {
+export function google(config: GoogleConfig): Backend {
+  const { clientId, clientSecret, db, albumName = "openbean", endpoints = GOOGLE } = config;
+  const deletedAlbum = `${albumName} – deleted`;
   const urls = new Map<string, { url: string; expires: number }>();
   let access: { token: string; expires: number } | null = null;
   let warnedNoRanges = false;
@@ -116,12 +118,40 @@ export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: Googl
     return next;
   }
 
-  async function album(fresh = false) {
-    const known = fresh ? undefined : await get("google_album_id");
+  /** One this app made earlier, as it can see no others. */
+  async function findAlbum(title: string) {
+    let pageToken = "";
+    do {
+      const page = await api<{
+        albums?: { id: string; title?: string }[];
+        nextPageToken?: string;
+      }>(`/albums?${new URLSearchParams({ pageSize: "50", pageToken })}`);
+      const found = page.albums?.find((a) => a.title === title);
+      if (found) return found.id;
+      pageToken = page.nextPageToken ?? "";
+    } while (pageToken);
+  }
+
+  async function album(title: string, fresh: boolean) {
+    const key = `google_album:${title}`;
+    const known = fresh ? undefined : await get(key);
     if (known) return known;
-    const { id } = await api<{ id: string }>("/albums", { album: { title: DELETED_ALBUM } });
-    await set("google_album_id", id);
+    const id =
+      (await findAlbum(title)) ?? (await api<{ id: string }>("/albums", { album: { title } })).id;
+    await set(key, id);
     return id;
+  }
+
+  /** Call inside `serial`, or two calls could each make the album. */
+  async function addToAlbum(title: string, ids: string[]) {
+    const body = { mediaItemIds: ids };
+    try {
+      await api(`/albums/${await album(title, false)}:batchAddMediaItems`, body);
+    } catch (err) {
+      // The album was deleted in Google Photos: make another.
+      if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) throw err;
+      await api(`/albums/${await album(title, true)}:batchAddMediaItems`, body);
+    }
   }
 
   // ponytail: one lookup per item not seen in 50 minutes. mediaItems:batchGet takes 50 at
@@ -208,16 +238,7 @@ export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: Googl
       }
       await serial(async () => {
         for (let i = 0; i < ids.length; i += 50) {
-          const body = { mediaItemIds: ids.slice(i, i + 50) };
-          try {
-            await api(`/albums/${await album()}:batchAddMediaItems`, body);
-          } catch (err) {
-            // The album was deleted while being cleared out: make another.
-            if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
-              throw err;
-            }
-            await api(`/albums/${await album(true)}:batchAddMediaItems`, body);
-          }
+          await addToAlbum(deletedAlbum, ids.slice(i, i + 50));
         }
       });
     },
@@ -278,7 +299,7 @@ export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: Googl
           if (await db.first("SELECT id FROM post_media LIMIT 1")) {
             throw new BackendError(409, "Posts already use a different Google account");
           }
-          await db.run("DELETE FROM settings WHERE key = 'google_album_id'");
+          await db.run("DELETE FROM settings WHERE key LIKE 'google_album:%'");
           await db.run("DELETE FROM discarded");
         }
         await set("google_refresh_token", t.refresh_token);
@@ -331,17 +352,23 @@ export function google({ clientId, clientSecret, db, endpoints = GOOGLE }: Googl
         // Identical bytes get the same id back, which may be one a deleted post left behind.
         if (await db.first("SELECT 1 FROM discarded WHERE asset_id = ?", id)) {
           try {
-            await api(`/albums/${await album()}:batchRemoveMediaItems`, { mediaItemIds: [id] });
+            await api(`/albums/${await album(deletedAlbum, false)}:batchRemoveMediaItems`, {
+              mediaItemIds: [id],
+            });
           } catch (err) {
             // 400/404: it isn't in the album. Anything else must fail the upload, or the
             // next clear-out would take a photo that's in a post.
             if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) {
               throw err;
             }
-            console.warn(`${id} was not in "${DELETED_ALBUM}":`, err.message);
+            console.warn(`${id} was not in "${deletedAlbum}":`, err.message);
           }
           await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
         }
+        // The photo is stored either way, so don't fail the post over its album.
+        await addToAlbum(albumName, [id]).catch((err) =>
+          console.warn(`Could not add ${id} to "${albumName}":`, err.message),
+        );
         return { id };
       });
     },
