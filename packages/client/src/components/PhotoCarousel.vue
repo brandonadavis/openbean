@@ -406,7 +406,7 @@ watch(
   border-radius: 50%;
   background: rgb(255 255 255 / 0.88);
   /* Sits on a photo, so it looks the same in either theme. */
-  color: #211d18;
+  color: #1c1c1e;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
   transition: opacity 180ms ease-out;
 }

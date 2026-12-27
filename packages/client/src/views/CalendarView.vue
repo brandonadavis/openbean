@@ -166,8 +166,8 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
 
 /* A post with no photo still covers its square. */
 .day--post {
-  background-color: var(--color-accent);
-  color: var(--color-on-accent);
+  background-color: var(--color-accent-soft);
+  color: var(--color-text);
   transition: transform 180ms ease-out;
 }
 
@@ -189,6 +189,9 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
   inset: 0;
   margin: auto;
   opacity: 0.8;
+}
+
+.day[style*="url"] .day__mark {
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
 }
 </style>

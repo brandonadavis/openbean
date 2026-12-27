@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
 }
 
 .modal::backdrop {
-  background: rgb(20 14 8 / 0.5);
+  background: rgb(0 0 0 / 0.45);
   opacity: var(--backdrop, 1);
   transition: opacity var(--settle, 0s) ease-out;
 }
@@ -835,7 +835,7 @@ onBeforeUnmount(() => {
   .modal__media {
     grid-area: media;
     min-height: 0;
-    background: #0d0b09;
+    background: #0b0b0b;
   }
 
   .modal__media :deep(.carousel) {

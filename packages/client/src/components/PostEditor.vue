@@ -328,7 +328,7 @@ onBeforeUnmount(revokePicked);
   left: var(--space-2);
   border: 0;
   background: rgb(255 255 255 / 0.88);
-  color: #211d18;
+  color: #1c1c1e;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
@@ -467,6 +467,8 @@ onBeforeUnmount(revokePicked);
 
 .switch input:checked + .switch__track::after {
   transform: translateX(18px);
+  /* The track is near-white in the dark theme, where a white knob would vanish. */
+  background: var(--color-on-accent);
 }
 
 /* The checkbox is visually hidden, so the ring has to go on the track it drives.

@@ -1,20 +1,21 @@
 /* Theme. Everything below draws from these — tune here, not in components. */
 :root {
-  --color-bg: #fdfbf8;
+  /* iOS-style greys with a trace of warmth. The photos and the heart are the only colour. */
+  --color-bg: #ffffff;
   /* Fields, bubbles, empty squares: a step back from the page. */
-  --color-surface: #f4efe8;
+  --color-surface: #f3f3f1;
   /* Menus and grouped lists: a step forward. */
   --color-raised: #ffffff;
-  --color-border: #e7e0d6;
-  --color-text: #211d18;
-  --color-muted: #726a60;
-  --color-accent: #ad4f27;
+  --color-border: #e3e3e0;
+  --color-text: #1c1c1e;
+  --color-muted: #6b6b6a;
+  --color-accent: #2c2c2b;
   --color-on-accent: #ffffff;
-  --color-accent-soft: #f7e6dc;
+  --color-accent-soft: #e6e6e3;
   /* The bottom bar, laid over scrolling content the way a native tab bar is. */
-  --color-bg-translucent: rgb(253 251 248 / 0.76);
+  --color-bg-translucent: rgb(255 255 255 / 0.76);
   --color-like: #e0245e;
-  --color-danger: #b3261e;
+  --color-danger: #c9251d;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -35,7 +36,7 @@
 
   --radius: 12px;
   --radius-lg: 20px;
-  --shadow: 0 6px 24px rgb(60 40 20 / 0.14);
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.12);
   --shadow-lg: 0 24px 80px rgb(0 0 0 / 0.35);
   --border: 1px solid var(--color-border);
   --nav-height: 58px;
@@ -55,18 +56,18 @@
 /* Keep --color-bg in step with the theme-color tags in index.html. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #171411;
-    --color-surface: #262119;
-    --color-raised: #211c17;
-    --color-border: #3a332a;
-    --color-text: #f3ede4;
-    --color-muted: #a89e91;
-    --color-accent: #ee9467;
-    --color-on-accent: #2a1206;
-    --color-accent-soft: #42291c;
-    --color-bg-translucent: rgb(23 20 17 / 0.76);
+    --color-bg: #121211;
+    --color-surface: #232322;
+    --color-raised: #2a2a29;
+    --color-border: #3a3a38;
+    --color-text: #f2f2f0;
+    --color-muted: #9d9d9a;
+    --color-accent: #ededeb;
+    --color-on-accent: #1c1c1e;
+    --color-accent-soft: #3a3a38;
+    --color-bg-translucent: rgb(18 18 17 / 0.76);
     --color-like: #ff5c8a;
-    --color-danger: #ff8f85;
+    --color-danger: #ff7a70;
     --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
     /* A shadow hardly shows on a dark page, so an edge does its job. */
     --shadow-lg: 0 0 0 1px var(--color-border), 0 24px 80px rgb(0 0 0 / 0.6);
