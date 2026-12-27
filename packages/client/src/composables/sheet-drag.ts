@@ -36,17 +36,33 @@ export function useSheetDrag(
     el.style.setProperty("--backdrop", String(Math.max(0, 1 - y / el.offsetHeight)));
   };
 
+  /**
+   * For Reduce Motion: goes from where it was let go, as iOS does in place of a slide.
+   * Script animations, because style.css cuts every CSS one to nothing under that setting.
+   */
+  const fade = (el: HTMLElement) =>
+    Promise.allSettled(
+      [undefined, "::backdrop"].map(
+        (pseudoElement) =>
+          el.animate(
+            { opacity: 0 },
+            { duration: 200, easing: "ease-out", fill: "forwards", pseudoElement },
+          ).finished,
+      ),
+    );
+
   /** Carries on down from where the finger let go, at the speed it was going. */
   async function leave(from: number) {
     const el = sheet.value;
     if (!el) return;
     leaving = true;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      await fade(el);
+      opts.dismissed();
+      return;
+    }
     const left = el.offsetHeight - from;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    move(
-      el.offsetHeight,
-      still ? 1 : Math.min(Math.max((2 * left) / Math.max(speed, 0.1), 260), 400),
-    );
+    move(el.offsetHeight, Math.min(Math.max((2 * left) / Math.max(speed, 0.1), 260), 400));
     // Waits for the animation itself rather than a timer, which a busy phone can let run
     // out before the first frame is drawn.
     await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
