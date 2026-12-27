@@ -333,6 +333,7 @@ select,
 /* A row in an OverflowMenu. */
 .menu-item {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--tap-target);

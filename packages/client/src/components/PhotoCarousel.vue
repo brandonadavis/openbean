@@ -401,7 +401,7 @@ watch(
   top: 50%;
   transform: translateY(-50%);
   display: flex;
-  padding: var(--space-2);
+  padding: var(--space-3);
   border: 0;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.88);

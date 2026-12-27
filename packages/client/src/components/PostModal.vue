@@ -112,7 +112,8 @@ function dismiss() {
 }
 
 useSheetDrag(dialog, scroller, {
-  dismiss: () => emit("close"),
+  // Natively, so the feed can be touched at once; the dialog's `close` event does the rest.
+  dismissed: () => dialog.value?.close(),
   enabled: () => !editing.value && !deleting.value && !matchMedia("(min-width: 960px)").matches,
 });
 
@@ -261,18 +262,10 @@ onBeforeUnmount(() => {
               <AppIcon name="chevronRight" :size="22" />
             </button>
           </template>
-          <OverflowMenu v-if="post && !editing && canEdit(post)" label="Post options">
-            <button class="menu-item" type="button" @click="editing = true">
-              <AppIcon name="pencil" :size="18" /> Edit
-            </button>
-            <button class="menu-item menu-item--danger" type="button" @click="remove">
-              <AppIcon name="trash" :size="18" /> Delete
-            </button>
-          </OverflowMenu>
         </div>
       </header>
 
-      <div ref="scroller" class="modal__scroll" data-scroller>
+      <div ref="scroller" class="modal__scroll">
         <div v-if="!post" class="modal__body">
           <p v-if="loading" class="status modal__loading">Loading…</p>
           <p v-else-if="error" class="status error">{{ error }}</p>
@@ -302,7 +295,6 @@ onBeforeUnmount(() => {
             ref="body"
             :key="`body-${post.id}`"
             class="modal__body swap"
-            data-scroller
             :style="{ '--from': direction }"
           >
             <PostCaption :post="post" class="modal__caption" />
@@ -323,6 +315,14 @@ onBeforeUnmount(() => {
                 <AppIcon name="comment" />
                 <span v-if="post.comment_count">{{ post.comment_count }}</span>
               </button>
+              <OverflowMenu v-if="canEdit(post)" class="modal__menu" label="Post options">
+                <button class="menu-item" type="button" @click="editing = true">
+                  <AppIcon name="pencil" :size="18" /> Edit
+                </button>
+                <button class="menu-item menu-item--danger" type="button" @click="remove">
+                  <AppIcon name="trash" :size="18" /> Delete
+                </button>
+              </OverflowMenu>
             </div>
 
             <section class="modal__comments" aria-label="Comments">
@@ -430,6 +430,7 @@ onBeforeUnmount(() => {
 .modal::backdrop {
   background: rgb(20 14 8 / 0.5);
   opacity: var(--backdrop, 1);
+  transition: opacity var(--settle, 0s) ease-out;
 }
 
 /* Durations are SHEET_MS in open-post.ts. The curve is Apple's sheet: quick to start, a
@@ -509,11 +510,21 @@ onBeforeUnmount(() => {
 .modal__tools {
   display: flex;
   align-items: center;
+  gap: var(--space-3);
   margin-left: auto;
+  padding-right: var(--space-2);
 }
 
 .modal__step {
-  width: 38px;
+  position: relative;
+  background: var(--color-surface);
+}
+
+/* Reaches past the circle, up to halfway to its neighbour. */
+.modal__step::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
 }
 
 .modal__scroll {
@@ -585,6 +596,11 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--space-5);
   padding: var(--space-1) var(--space-4);
+}
+
+/* Its dots, rather than its touch target, line up with the edge of the text. */
+.modal__menu {
+  margin: 0 -12px 0 auto;
 }
 
 .modal__comments {
@@ -776,6 +792,12 @@ onBeforeUnmount(() => {
     order: 1;
   }
 
+  /* The step buttons are off at the edges of the screen. */
+  .modal__tools {
+    margin: 0;
+    padding: 0;
+  }
+
   .modal__byline {
     padding-left: var(--space-1);
   }
@@ -783,9 +805,9 @@ onBeforeUnmount(() => {
   .modal__step {
     position: fixed;
     top: 50%;
-    width: 48px;
-    height: 48px;
-    margin-top: -24px;
+    width: 52px;
+    height: 52px;
+    margin-top: -26px;
     background: rgb(255 255 255 / 0.16);
     color: #fff;
   }
