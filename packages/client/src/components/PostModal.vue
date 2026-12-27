@@ -2,6 +2,7 @@
 import type { CommentView } from "@openbean/shared";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useKeyboardFit } from "../composables/keyboard-fit.ts";
 import { SHEET_MS } from "../composables/open-post.ts";
 import { usePendingMedia } from "../composables/pending-media.ts";
 import { useScrollLock } from "../composables/scroll-lock.ts";
@@ -194,7 +195,8 @@ function tapPhoto(event: MouseEvent) {
 }
 
 // <dialog> traps focus for us, but the page behind still scrolls.
-useScrollLock();
+useScrollLock(dialog);
+useKeyboardFit(dialog);
 
 const opener = document.activeElement as HTMLElement | null;
 onMounted(() => {
@@ -419,6 +421,8 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   overflow: visible;
+  /* The page is hidden while typing; see style.css. */
+  visibility: visible;
   background: var(--color-bg);
   color: inherit;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -430,7 +434,29 @@ onBeforeUnmount(() => {
 .modal::backdrop {
   background: rgb(0 0 0 / 0.45);
   opacity: var(--backdrop, 1);
-  transition: opacity var(--settle, 0s) ease-out;
+  transition:
+    opacity var(--settle, 0s) ease-out,
+    background-color 0s 300ms;
+}
+
+/* The sheet fills what the keyboard leaves, wherever iOS has panned to. */
+@media (max-width: 959px) {
+  .modal[data-keyboard] {
+    /* The home indicator is under the keyboard. */
+    --safe-bottom: 0px;
+
+    top: calc(var(--view-top) + var(--sheet-top));
+    height: calc(var(--view-height) - var(--sheet-top));
+  }
+}
+
+/* The iOS keyboard is see-through round its edges and its floating button, so while it's
+   up there is only the sheet's own colour behind it. */
+@media (max-width: 959px) and (pointer: coarse) {
+  .modal:has(textarea:focus)::backdrop {
+    background: var(--color-bg);
+    transition-delay: 0s;
+  }
 }
 
 /* Durations are SHEET_MS in open-post.ts. The curve is Apple's sheet: quick to start, a
@@ -681,6 +707,7 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   max-height: 140px;
+  overscroll-behavior: none;
   padding: 9px 48px 9px var(--space-4);
   border-radius: 22px;
   background: var(--color-surface);
