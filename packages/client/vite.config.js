@@ -16,7 +16,7 @@ export default defineConfig({
       manifest: {
         // The splash iOS and Android paint before the first frame. Matching --color-bg
         // is what keeps launch from flashing a different shade than the app itself.
-        background_color: "#fdfbf8",
+        background_color: "#ffffff",
         display: "standalone",
         icons: [
           { sizes: "any", src: "/icon.svg", type: "image/svg+xml" },
@@ -37,7 +37,7 @@ export default defineConfig({
         scope: "/",
         short_name: "openbean",
         start_url: "/posts",
-        theme_color: "#fdfbf8",
+        theme_color: "#ffffff",
       },
       registerType: "autoUpdate",
       // The server already does the SPA fallback. Letting the SW also own navigations via navigateFallback is

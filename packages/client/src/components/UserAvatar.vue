@@ -25,7 +25,7 @@ withDefaults(defineProps<{ name: string; url: string | null; size?: number }>(),
   display: grid;
   place-items: center;
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-muted);
   font-weight: 600;
   line-height: 1;
   text-transform: uppercase;

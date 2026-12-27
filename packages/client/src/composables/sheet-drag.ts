@@ -2,39 +2,82 @@ import { onBeforeUnmount, onMounted, type Ref } from "vue";
 
 /** Further than this, or faster, and letting go dismisses. */
 const DISTANCE = 120;
-const SPEED = 0.5; // px per ms
+const SPEED = 0.3; // px per ms
+/** Speed is taken over at least this many ms: neighbouring touches are too close to go by. */
+const WINDOW = 100;
+
+/** Its opening slope is 2, which is what `settle` counts on to match the finger's speed. */
+const GLIDE = "cubic-bezier(0.3, 0.6, 0.4, 1)";
 
 /**
  * Pull a bottom sheet down to dismiss it. Takes over only for a downward drag that starts
- * with the content at its top, so scrolling and swiping photos are left alone.
+ * with the content at its top, so scrolling and swiping photos are left alone. `dismissed`
+ * is called once the sheet is off the screen, and not before: closing it any sooner can
+ * take it off the page partway down.
  */
 export function useSheetDrag(
   sheet: Ref<HTMLElement | null>,
   scroller: Ref<HTMLElement | null>,
-  opts: { enabled: () => boolean; dismiss: () => void },
+  opts: { enabled: () => boolean; dismissed: () => void },
 ) {
   let start: { x: number; y: number } | null = null;
-  let last = { t: 0, y: 0 };
+  let trail: { t: number; y: number }[] = [];
   let speed = 0;
   let dragging = false;
+  let leaving = false;
 
-  const move = (y: number, transition = "none") => {
+  /** Puts the sheet `y` down the screen, over `ms`. The backdrop's CSS reads the same two. */
+  const move = (y: number, ms = 0) => {
     const el = sheet.value;
     if (!el) return;
-    el.style.transition = transition;
+    el.style.transition = ms ? `transform ${ms}ms ${GLIDE}` : "none";
     el.style.transform = y ? `translateY(${y}px)` : "";
+    el.style.setProperty("--settle", `${ms}ms`);
     el.style.setProperty("--backdrop", String(Math.max(0, 1 - y / el.offsetHeight)));
   };
 
+  /**
+   * For Reduce Motion: goes from where it was let go, as iOS does in place of a slide.
+   * Script animations, because style.css cuts every CSS one to nothing under that setting.
+   */
+  const fade = (el: HTMLElement) =>
+    Promise.allSettled(
+      [undefined, "::backdrop"].map(
+        (pseudoElement) =>
+          el.animate(
+            { opacity: 0 },
+            { duration: 200, easing: "ease-out", fill: "forwards", pseudoElement },
+          ).finished,
+      ),
+    );
+
+  /** Carries on down from where the finger let go, at the speed it was going. */
+  async function leave(from: number) {
+    const el = sheet.value;
+    if (!el) return;
+    leaving = true;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      await fade(el);
+      opts.dismissed();
+      return;
+    }
+    const left = el.offsetHeight - from;
+    move(el.offsetHeight, Math.min(Math.max((2 * left) / Math.max(speed, 0.1), 260), 400));
+    // Waits for the animation itself rather than a timer, which a busy phone can let run
+    // out before the first frame is drawn.
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+    opts.dismissed();
+  }
+
   function onStart(event: TouchEvent) {
     start = null;
-    if (event.touches.length !== 1 || !opts.enabled()) return;
+    if (leaving || event.touches.length !== 1 || !opts.enabled()) return;
     const target = event.target as HTMLElement;
     if (target.closest("textarea, input, video")) return;
     if (scroller.value?.contains(target) && scroller.value.scrollTop > 0) return;
     const [{ clientX: x, clientY: y }] = event.touches;
     start = { x, y };
-    last = { t: event.timeStamp, y };
+    trail = [{ t: event.timeStamp, y }];
     speed = 0;
     dragging = false;
   }
@@ -53,24 +96,24 @@ export function useSheetDrag(
       dragging = true;
     }
     event.preventDefault();
-    const elapsed = event.timeStamp - last.t;
-    if (elapsed > 0) speed = (y - last.y) / elapsed;
-    last = { t: event.timeStamp, y };
+    trail.push({ t: event.timeStamp, y });
     move(Math.max(0, dy));
   }
 
   function onEnd(event: TouchEvent) {
     if (!start || !dragging) return;
+    const last = trail[trail.length - 1];
     const dy = last.y - start.y;
-    // A finger that stopped before lifting isn't a flick, however fast it was going.
-    const flicked = speed > SPEED && dy > 24 && event.timeStamp - last.t < 80;
+    // Up to now, not to the last move: a finger that stopped before lifting isn't a flick.
+    const first = trail.findLast(({ t }) => event.timeStamp - t >= WINDOW) ?? trail[0];
+    speed = (last.y - first.y) / Math.max(event.timeStamp - first.t, 1);
+    const flicked = speed > SPEED && dy > 24;
     start = null;
     dragging = false;
     if (event.type === "touchend" && (dy > DISTANCE || flicked)) {
-      move(sheet.value?.offsetHeight ?? 0, "transform 200ms ease-out");
-      opts.dismiss();
+      leave(Math.max(0, dy));
     } else {
-      move(0, "transform 260ms cubic-bezier(0.32, 0.72, 0, 1)");
+      move(0, 260);
     }
   }
 

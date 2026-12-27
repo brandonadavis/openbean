@@ -401,12 +401,12 @@ watch(
   top: 50%;
   transform: translateY(-50%);
   display: flex;
-  padding: var(--space-2);
+  padding: var(--space-3);
   border: 0;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.88);
   /* Sits on a photo, so it looks the same in either theme. */
-  color: #211d18;
+  color: #1c1c1e;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
   transition: opacity 180ms ease-out;
 }
