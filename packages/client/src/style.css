@@ -107,6 +107,20 @@ body {
   overscroll-behavior-y: contain;
 }
 
+/* Typing in a dialog hides the page, which would show through the iOS keyboard. The dialog
+   makes itself visible again. Hidden, not removed, so the page keeps its scroll position,
+   and brought back only once the keyboard has slid away. */
+@media (max-width: 959px) and (pointer: coarse) {
+  #app {
+    transition: visibility 0s 300ms;
+  }
+
+  #app:has(dialog textarea:focus) {
+    visibility: hidden;
+    transition-delay: 0s;
+  }
+}
+
 button {
   font: inherit;
   color: inherit;
