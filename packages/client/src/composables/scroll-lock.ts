@@ -56,8 +56,8 @@ export function useScrollLock(dialog: Ref<HTMLElement | null>) {
   };
   const root = document.documentElement;
   onMounted(() => {
-    // Swaps the gutter reserved for a classic scrollbar for padding of the same width: a
-    // dialog's backdrop doesn't reach over a gutter, and left a bright strip beside it.
+    // Swaps the gutter reserved for a classic scrollbar for padding of the same width:
+    // PageDimmer doesn't reach over a gutter, and would leave a bright strip beside it.
     root.style.paddingRight = `${window.innerWidth - root.getBoundingClientRect().width}px`;
     root.style.scrollbarGutter = "auto";
     set("hidden");

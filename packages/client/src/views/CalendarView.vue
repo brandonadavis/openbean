@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from "vue";
 import AppIcon from "../components/AppIcon.vue";
+import PageDimmer from "../components/PageDimmer.vue";
 import PostModal from "../components/PostModal.vue";
 import { SHEET_MS, useOpenPost } from "../composables/open-post.ts";
 import { useInfiniteScroll } from "../composables/viewport.ts";
@@ -98,6 +99,7 @@ onMounted(() => (calendar.months.length === 0 ? fill() : refreshCalendar()));
     </div>
     <p v-else class="status">That's everything.</p>
 
+    <PageDimmer :open="!!openId" />
     <Transition name="sheet" :duration="SHEET_MS">
       <PostModal v-if="openId" :post-id="openId" @close="close" />
     </Transition>
