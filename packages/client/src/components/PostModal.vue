@@ -126,8 +126,11 @@ async function fit() {
   el.style.height = "auto";
   // scrollHeight leaves the border out.
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  // It scrolls with the comments, so a new line could end up below the edge.
+  if (el === document.activeElement) el.scrollIntoView({ block: "nearest" });
 }
-watch([draft, editing], fit);
+// The box itself too: each post gets a new one.
+watch([draft, composer], fit);
 
 async function send() {
   const target = post.value;
@@ -336,7 +339,7 @@ onBeforeUnmount(() => {
                 Loading comments…
               </p>
               <p v-else-if="post.comments?.length === 0" class="status">
-                No comments yet. Say something nice.
+                No comments yet
               </p>
               <article v-for="comment in post.comments" :key="comment.id" class="comment">
                 <UserAvatar :name="comment.author.name" :url="comment.author.avatar_url" :size="32" />
@@ -373,37 +376,37 @@ onBeforeUnmount(() => {
                 </div>
               </article>
             </section>
+
+            <form class="modal__composer" @submit.prevent="send">
+              <p v-if="error" class="error" role="alert">{{ error }}</p>
+              <div class="modal__field">
+                <textarea
+                  ref="composer"
+                  v-model="draft"
+                  rows="1"
+                  placeholder="Add a comment…"
+                  aria-label="Comment"
+                  autocapitalize="sentences"
+                  enterkeyhint="enter"
+                  @keydown.enter.meta.prevent="send"
+                  @keydown.enter.ctrl.prevent="send"
+                />
+                <Transition name="send">
+                  <button
+                    v-if="draft.trim()"
+                    class="modal__send"
+                    type="submit"
+                    aria-label="Post comment"
+                    :disabled="sending"
+                  >
+                    <AppIcon name="arrowUp" :size="20" />
+                  </button>
+                </Transition>
+              </div>
+            </form>
           </div>
         </template>
       </div>
-
-      <form v-if="post && !editing" class="modal__composer" @submit.prevent="send">
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <div class="modal__field">
-          <textarea
-            ref="composer"
-            v-model="draft"
-            rows="1"
-            placeholder="Add a comment…"
-            aria-label="Comment"
-            autocapitalize="sentences"
-            enterkeyhint="enter"
-            @keydown.enter.meta.prevent="send"
-            @keydown.enter.ctrl.prevent="send"
-          />
-          <Transition name="send">
-            <button
-              v-if="draft.trim()"
-              class="modal__send"
-              type="submit"
-              aria-label="Post comment"
-              :disabled="sending"
-            >
-              <AppIcon name="arrowUp" :size="20" />
-            </button>
-          </Transition>
-        </div>
-      </form>
     </div>
     <BusyOverlay v-if="deleting" label="Deleting" />
   </dialog>
@@ -677,9 +680,7 @@ onBeforeUnmount(() => {
 }
 
 .modal__composer {
-  padding: var(--space-2) var(--space-4);
-  padding-bottom: max(var(--space-3), var(--safe-bottom));
-  border-top: var(--border);
+  padding: 0 var(--space-4) max(var(--space-4), var(--safe-bottom));
 }
 
 .modal__composer .error {
@@ -694,6 +695,8 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   max-height: 140px;
+  /* Keeps it off the edge when it's scrolled into view. */
+  scroll-margin: var(--space-3);
   overscroll-behavior: none;
   padding: 9px 48px 9px var(--space-4);
   border-radius: 22px;
@@ -783,11 +786,11 @@ onBeforeUnmount(() => {
 
   .modal__panel {
     display: grid;
-    grid-template: "media bar" auto "media body" minmax(0, 1fr) "media composer" auto / minmax(0, 1fr) 380px;
+    grid-template: "media bar" auto "media body" minmax(0, 1fr) / minmax(0, 1fr) 380px;
   }
 
   .modal--single .modal__panel {
-    grid-template: "bar" auto "body" minmax(0, 1fr) "composer" auto / minmax(0, 1fr);
+    grid-template: "bar" auto "body" minmax(0, 1fr) / minmax(0, 1fr);
   }
 
   .modal__bar {
@@ -868,11 +871,6 @@ onBeforeUnmount(() => {
     grid-area: body;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .modal__composer {
-    grid-area: composer;
-    padding: var(--space-3);
   }
 }
 </style>
