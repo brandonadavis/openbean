@@ -667,16 +667,27 @@ onBeforeUnmount(() => {
 .comment__meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
   padding-left: var(--space-3);
   /* The controls keep their full touch size; the row they sit in needn't look it. */
   margin: -6px 0;
 }
 
 .comment__like {
-  min-width: var(--tap-target);
-  justify-content: center;
+  position: relative;
   font-size: var(--font-size-sm);
+}
+
+/* Room for a finger round a small heart, stopping short of the dots' own. */
+.comment__like::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px 0 -12px;
+}
+
+/* As for .modal__menu. */
+.comment__menu {
+  margin-left: -12px;
 }
 
 .modal__composer {
