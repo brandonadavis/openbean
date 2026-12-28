@@ -5,7 +5,6 @@ import { useRoute, useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
 import { day } from "../format.ts";
-import { clearComposer } from "../stores/composer.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
 import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
@@ -114,7 +113,6 @@ const signOut = async () => {
   // The next sign-in is not necessarily the same person, so leave them nothing.
   settings.users = [];
   settings.invites = [];
-  await clearComposer();
   router.push("/login");
 };
 </script>

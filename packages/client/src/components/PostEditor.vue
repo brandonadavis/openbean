@@ -6,6 +6,7 @@ import {
   blank,
   composer,
   forget,
+  fromServer,
   type Item,
   pick,
   restore,
@@ -13,6 +14,7 @@ import {
   send,
   sending,
   setAside,
+  toDraft,
 } from "../stores/composer.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import type { CachedPost } from "../stores/posts.ts";
@@ -43,14 +45,7 @@ const current = computed(() => items.value[index.value]);
 function reset() {
   if (!props.post) return;
   items.value.forEach(revoke);
-  Object.assign(form, {
-    ...blank(),
-    body: props.post.body ?? "",
-    isPrivate: !!props.post.is_private,
-    items: props.post.photos.map((photo) => ({ ...photo, mediaId: photo.id })),
-    postDate: props.post.post_date,
-    tagged: props.post.people.map((person) => person.id),
-  });
+  Object.assign(form, fromServer(props.post));
 }
 
 watch(() => props.post?.id, reset, { immediate: true });
@@ -69,7 +64,7 @@ function toggleTag(id: number) {
 function add(event: Event) {
   const input = event.target as HTMLInputElement;
   for (const file of input.files ?? []) {
-    if (props.post) addFile(form, file, { id: crypto.randomUUID() });
+    if (props.post) addFile(form, file);
     else pick(file);
   }
   // Reset so picking the same file twice in a row still fires a change event.
@@ -105,15 +100,9 @@ async function submit() {
   }
   Object.assign(status, { active: true, error: "", progress: 0 });
   try {
-    const draft = {
-      body: body.value.trim(),
-      is_private: isPrivate.value,
-      person_ids: tagged.value,
-      post_date: postDate.value,
-    };
     const { failed, reason } = await savePost(
       props.post,
-      draft,
+      toDraft(form),
       items.value,
       removed.value,
       (fraction) => {
@@ -190,7 +179,7 @@ onBeforeUnmount(() => {
       <ul class="thumbs">
         <li v-for="(item, i) in items" :key="item.id">
           <button
-            class="thumbs__item"
+            class="thumb thumbs__item"
             type="button"
             :class="{ 'thumbs__item--active': i === index }"
             :aria-label="`Show ${item.type ?? 'photo'} ${i + 1}`"
@@ -203,7 +192,7 @@ onBeforeUnmount(() => {
         </li>
         <li>
           <button
-            class="thumbs__item thumbs__add"
+            class="thumb thumbs__item thumbs__add"
             type="button"
             aria-label="Add more photos or videos"
             @click="picker?.click()"
@@ -379,25 +368,12 @@ onBeforeUnmount(() => {
 }
 
 .thumbs__item {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
   padding: 0;
   border: var(--border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  overflow: hidden;
 }
 
 .thumbs__item--active {
   border: 2px solid var(--color-accent);
-}
-
-.thumbs__item img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .compose__form {

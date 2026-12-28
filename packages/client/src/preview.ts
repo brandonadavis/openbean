@@ -37,9 +37,12 @@ async function render(file: File): Promise<Preview> {
 /** One at a time: a decoded original is the very thing there must not be twenty of. */
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Rejects when this browser can't decode the file, such as a .heic outside Safari. */
-export function preview(file: File): Promise<Preview> {
-  const next = queue.then(() => render(file));
+/**
+ * Rejects when this browser can't decode the file, such as a .heic outside Safari. Makes
+ * nothing if the file is no longer `wanted` once its turn comes.
+ */
+export function preview(file: File, wanted: () => boolean): Promise<Preview | undefined> {
+  const next = queue.then(() => (wanted() ? render(file) : undefined));
   queue = next.catch(() => {});
   return next;
 }

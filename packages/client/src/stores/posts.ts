@@ -290,15 +290,17 @@ type Uploadable = {
 };
 
 /**
- * Uploads what a post is still missing: the items with a file and no `mediaId`, which each
+ * Deletes the media taken out of a post, then uploads what it's still missing: the items with a file and no `mediaId`, which each
  * gets as it lands. One that fails doesn't take the rest down; the caller gets the count
  * and the last reason.
  */
-export async function uploadItems<T extends Uploadable>(
+export async function syncMedia<T extends Uploadable>(
   postId: number,
   items: T[],
+  removed: number[],
   on: { onProgress?: Progress; onStart?: () => void; onUploaded?: (item: T) => void } = {},
 ) {
+  await Promise.all(removed.map((id) => api.del(`/posts/${postId}/media/${id}`)));
   let failed = 0;
   let reason = "";
   let place = Math.max(-1, ...items.map((item) => item.sort_order ?? -1));
@@ -344,8 +346,7 @@ export async function savePost(
 ) {
   const moved = post.post_date !== draft.post_date;
   await api.patch<Post>(`/posts/${post.id}`, draft);
-  await Promise.all(removedIds.map((id) => api.del(`/posts/${post.id}/media/${id}`)));
-  const result = await uploadItems(post.id, items, { onProgress });
+  const result = await syncMedia(post.id, items, removedIds, { onProgress });
   await fetchPost(post.id, feed.person);
   // Feed and calendar are ordered and keyed by post_date; everything else is the same
   // reactive object they already render, so only a moved post needs them refetched.

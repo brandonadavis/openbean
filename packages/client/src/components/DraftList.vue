@@ -34,8 +34,8 @@ function remove(id: number) {
 }
 
 const refresh = () => {
-  // Offline, say: the form below still works.
-  if (!document.hidden) loadDrafts().catch(() => {});
+  // Failing — offline, say — is fine: the form below still works.
+  if (!document.hidden && !sending.active) loadDrafts().catch(() => {});
 };
 onMounted(() => {
   refresh();
@@ -52,7 +52,7 @@ const count = (n: number) => (n ? `${n} uploaded` : "Nothing uploaded");
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <ul>
       <li v-for="draft in serverDrafts" :key="draft.id">
-        <span class="drafts__thumb">
+        <span class="thumb drafts__thumb">
           <img v-if="draft.photos[0]?.thumb_url" :src="draft.photos[0].thumb_url" alt="" />
           <AppIcon v-else name="image" :size="22" />
         </span>
@@ -105,21 +105,8 @@ const count = (n: number) => (n ? `${n} uploaded` : "Nothing uploaded");
 }
 
 .drafts__thumb {
-  display: grid;
   flex: none;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius);
-  background: var(--color-surface);
   color: var(--color-muted);
-  overflow: hidden;
-}
-
-.drafts__thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 /* Wide enough that on a phone the buttons go underneath rather than squash it. */

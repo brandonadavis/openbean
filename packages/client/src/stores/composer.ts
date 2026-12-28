@@ -16,7 +16,7 @@ import {
 } from "../local-drafts.ts";
 import { mergeItems } from "../merge-items.ts";
 import { preview } from "../preview.ts";
-import { invalidateFeed, uploadItems } from "./posts.ts";
+import { type Draft, invalidateFeed, syncMedia } from "./posts.ts";
 import { currentUser } from "./session.ts";
 
 /** One list for both kinds: already uploaded (`mediaId`) or just picked (`file`). */
@@ -65,59 +65,68 @@ export function revoke(item: Item) {
 const isVideo = (file: File) =>
   file.type ? file.type.startsWith("video/") : /\.(mp4|mov|m4v|webm|3gp)$/i.test(file.name);
 
-/** Puts a picked file in a form, with something to look at once there is. */
-export function addFile(form: Form, picked: File, known: Partial<Item> & { id: string }) {
-  const file = markRaw(picked);
-  if (isVideo(file)) {
-    form.items.push({ ...known, file, type: "video", video_url: URL.createObjectURL(file) });
-    return;
+/** Files that have a preview, or one on the way. */
+const previewed = new WeakSet<File>();
+
+/** Gives picked items something to look at. They must be reactive: it takes a moment. */
+function showPreviews(items: Item[]) {
+  for (const item of items) {
+    const { file } = item;
+    if (!file || previewed.has(file)) continue;
+    previewed.add(file);
+    if (item.type === "video") {
+      item.video_url = URL.createObjectURL(file);
+      continue;
+    }
+    preview(file, () => !!item.file)
+      .then((made) => {
+        if (!made || !item.file) return;
+        const { blob, height, width } = made;
+        Object.assign(item, { display_url: URL.createObjectURL(blob), height, width });
+      })
+      .catch(() => {
+        item.unreadable = true;
+      });
   }
-  // The list's own reactive copy, which stays right if the form is put aside meanwhile.
-  const item = form.items[form.items.push({ ...known, file, type: "image" }) - 1];
-  preview(file)
-    .then(({ blob, height, width }) => {
-      if (!item.file) return;
-      Object.assign(item, { display_url: URL.createObjectURL(blob), height, width });
-    })
-    .catch(() => {
-      item.unreadable = true;
-    });
 }
 
-/** Writes the form to this device. */
-function persist() {
+const fileItem = (id: string, file: File, sort_order?: number): Item => ({
+  file: markRaw(file),
+  id,
+  sort_order,
+  type: isVideo(file) ? "video" : "image",
+});
+
+/** Puts a picked file in a form. */
+export function addFile(form: Form, file: File, id: string = crypto.randomUUID()) {
+  form.items.push(fileItem(id, file));
+  showPreviews(form.items);
+}
+
+/** What of the form is kept on this device. */
+const snapshot = () => ({
+  body: composer.body,
+  isPrivate: composer.isPrivate,
+  items: composer.items
+    .filter((item) => !item.mediaId)
+    .map(({ id, sort_order }) => ({ id: String(id), sort_order })),
+  key: keyOf(composer),
+  postDate: composer.postDate,
+  removed: [...composer.removed],
+  tagged: [...composer.tagged],
+});
+
+/** Writes the form to this device. `was` is the key it had until now, if that changed. */
+function persist(was?: DraftKey) {
   const user = currentUser.value?.id;
   if (!user) return;
-  if (isBlank(composer) && !composer.postId) {
-    dropLocal("new");
-    return;
-  }
-  saveLocal({
-    body: composer.body,
-    isPrivate: composer.isPrivate,
-    items: composer.items
-      .filter((item) => !item.mediaId)
-      .map(({ id, sort_order, type }) => ({ id: String(id), sort_order, type })),
-    key: keyOf(composer),
-    postDate: composer.postDate,
-    removed: [...composer.removed],
-    tagged: [...composer.tagged],
-    user,
-  });
+  if (isBlank(composer) && !composer.postId) dropLocal("new");
+  else saveLocal({ ...snapshot(), user }, was);
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
-  () => [
-    composer.body,
-    composer.isPrivate,
-    composer.postDate,
-    composer.postId,
-    ...composer.removed,
-    "tagged",
-    ...composer.tagged,
-    ...composer.items.map((item) => `${item.id} ${item.mediaId} ${item.sort_order}`),
-  ],
+  () => JSON.stringify(snapshot()),
   () => {
     clearTimeout(timer);
     timer = setTimeout(persist, 300);
@@ -125,15 +134,15 @@ watch(
 );
 
 /** Saves now what would be saved in a moment. */
-function flush() {
+function flush(was?: DraftKey) {
   clearTimeout(timer);
-  persist();
+  persist(was);
 }
 
 /** Picked for the new post, so kept on this device as well. */
 export function pick(file: File) {
   const id = crypto.randomUUID();
-  addFile(composer, file, { id });
+  addFile(composer, file, id);
   saveFile(id, file);
 }
 
@@ -142,34 +151,45 @@ export const forget = (item: Item) => void dropFile(String(item.id));
 
 function show(form: Form) {
   Object.assign(composer, form);
+  showPreviews(composer.items);
   sending.error = "";
 }
 
-async function fromDevice(key: DraftKey) {
+async function fromDevice(key: DraftKey): Promise<Form | undefined> {
   const user = currentUser.value?.id;
   const saved = user ? await loadLocal(key, user) : undefined;
   if (!saved) return undefined;
   const { body, isPrivate, items, postDate, removed, tagged } = saved;
-  const form = reactive({ ...blank(), body, isPrivate, postDate, removed, tagged });
-  for (const { file, ...item } of items) addFile(form, file, item);
-  return form;
+  return {
+    ...blank(),
+    body,
+    isPrivate,
+    items: items.map(({ file, id, sort_order }) => fileItem(id, file, sort_order)),
+    postDate,
+    removed,
+    tagged,
+  };
 }
+
+/** Files are only orphaned by the app being closed, so looking once is enough. */
+let swept = false;
 
 /** On arriving at the page: picks up the post left behind when the app was last closed. */
 export async function restore() {
   if (sending.active || composer.postId || !isBlank(composer)) return;
   const saved = await fromDevice("new");
-  sweepFiles(
-    [composer, ...held.values()].flatMap((form) => form.items.map(({ id }) => String(id))),
-  );
+  if (!swept) {
+    swept = true;
+    const open = [composer, ...held.values()].flatMap((form) => form.items);
+    sweepFiles(open.map((item) => String(item.id)));
+  }
   if (!saved) {
     // The date it was made with may be yesterday's by now.
     if (!composer.postId && isBlank(composer)) composer.postDate = today();
     return;
   }
-  // Something was typed while that loaded.
-  if (composer.postId || !isBlank(composer)) saved.items.forEach(revoke);
-  else show(saved);
+  // Unless something was typed while that loaded.
+  if (!composer.postId && isBlank(composer)) show(saved);
 }
 
 /** Every draft of mine on the server, bar any being uploaded right now. */
@@ -220,19 +240,31 @@ export async function setAside() {
   await loadDrafts();
 }
 
-const fromServer = (post: PostView): Form => ({
+/** A form filled in from a post on the server. */
+export const fromServer = (post: PostView): Form => ({
   ...blank(),
   body: post.body ?? "",
   isPrivate: !!post.is_private,
+  items: post.photos.map((photo) => ({ ...photo, mediaId: photo.id })),
   postDate: post.post_date,
   postId: post.id,
   tagged: post.people.map((person) => person.id),
 });
 
+/** What a form says, as the server takes it. */
+export const toDraft = (form: Form): Draft => ({
+  body: form.body.trim(),
+  is_private: form.isPrivate,
+  person_ids: form.tagged,
+  post_date: form.postDate,
+});
+
 /** Opens a draft in the form: what the server has, plus what this device still holds. */
 export async function resume(id: number) {
-  const post = await api.get<PostDetail>(`/posts/${id}`);
-  const local = held.get(id) ?? (await fromDevice(id));
+  const [post, local] = await Promise.all([
+    api.get<PostDetail>(`/posts/${id}`),
+    held.get(id) ?? fromDevice(id),
+  ]);
   if (sending.active) return;
   hold();
   const { dropped, items } = mergeItems(post.photos, local?.items ?? [], local?.removed ?? []);
@@ -250,14 +282,20 @@ export async function deleteDraft(id: number) {
 }
 
 /** Signing out: the next person on this device gets none of it. */
-export async function clearComposer() {
+function clearComposer() {
   clearTimeout(timer);
   for (const form of [composer, ...held.values()]) form.items.forEach(revoke);
   held.clear();
   listed.value = [];
   show(blank());
-  await clearLocal();
+  clearLocal();
 }
+watch(
+  () => currentUser.value?.id,
+  (_, before) => {
+    if (before) clearComposer();
+  },
+);
 
 /** Well inside the server's limit, and often enough to survive one going missing. */
 const HEARTBEAT = 20_000;
@@ -270,9 +308,12 @@ async function whileUploading<T>(id: number, work: () => Promise<T>) {
     const beat = setInterval(tell, HEARTBEAT, true);
     try {
       return await work();
+    } catch (err) {
+      // Publishing says so by itself.
+      await tell(false);
+      throw err;
     } finally {
       clearInterval(beat);
-      await tell(false);
     }
   };
   return navigator.locks ? navigator.locks.request(lockName(id), run) : run();
@@ -287,28 +328,20 @@ export async function send() {
   if (sending.active) return false;
   Object.assign(sending, { active: true, error: "", progress: 0 });
   try {
-    const fields = {
-      body: composer.body.trim(),
-      is_private: composer.isPrivate,
-      person_ids: composer.tagged,
-      post_date: composer.postDate,
-    };
+    const fields = toDraft(composer);
     if (composer.postId) {
       await api.patch<Post>(`/posts/${composer.postId}`, fields);
     } else {
       composer.postId = (await api.post<Post>("/posts", fields)).id;
-      dropLocal("new", "files");
-      flush();
+      flush("new");
     }
     const id = composer.postId;
     await whileUploading(id, async () => {
-      await Promise.all(composer.removed.map((gone) => api.del(`/posts/${id}/media/${gone}`)));
-      composer.removed = [];
-      const { failed, reason } = await uploadItems(id, composer.items, {
+      const { failed, reason } = await syncMedia(id, composer.items, composer.removed, {
         onProgress: (fraction) => {
           sending.progress = fraction;
         },
-        onStart: flush,
+        onStart: () => flush(),
         onUploaded: forget,
       });
       if (failed > 0) {

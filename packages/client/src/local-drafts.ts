@@ -9,7 +9,7 @@
 /** A post's id on the server, or "new" for one the server hasn't heard of. */
 export type DraftKey = number | "new";
 
-export type LocalItem = { id: string; sort_order?: number; type?: "image" | "video" };
+export type LocalItem = { id: string; sort_order?: number };
 
 export type LocalDraft = {
   body: string;
@@ -73,8 +73,12 @@ async function attempt<T>(
   }
 }
 
-export const saveLocal = (draft: LocalDraft) =>
-  attempt("readwrite", (drafts) => done(drafts.put(draft)));
+/** `was` is the key it had until now. Replaced in one go, so its files are never orphaned. */
+export const saveLocal = (draft: LocalDraft, was = draft.key) =>
+  attempt("readwrite", async (drafts) => {
+    if (was !== draft.key) drafts.delete(was);
+    await done(drafts.put(draft));
+  });
 
 export const saveFile = (id: string, file: File) =>
   attempt("readwrite", (_, files) => done(files.put(file, id)));
@@ -103,13 +107,13 @@ export const localKeys = async (user: number) =>
     .filter((draft) => draft.user === user)
     .map((draft) => draft.key);
 
-/** `files` keeps the bytes, for a draft that is about to be saved under another key. */
-export const dropLocal = (key: DraftKey, keep?: "files") =>
+/** Drops a draft and the files it has. */
+export const dropLocal = (key: DraftKey) =>
   attempt("readwrite", async (drafts, files) => {
     const draft: LocalDraft | undefined = await done(drafts.get(key));
     if (!draft) return;
     drafts.delete(key);
-    if (keep !== "files") for (const item of draft.items) files.delete(item.id);
+    for (const item of draft.items) files.delete(item.id);
   });
 
 /** Drops files that no draft here mentions, nor `inUse`. */

@@ -268,6 +268,7 @@ export function postRoutes(app: Hono<AppEnv>) {
     if (!post.published_at) {
       await c.env.db.run("UPDATE posts SET published_at = ? WHERE id = ?", now(), post.id);
     }
+    uploading.delete(post.id);
     return c.json(await c.env.db.first<Post>("SELECT * FROM posts WHERE id = ?", post.id));
   });
 }
