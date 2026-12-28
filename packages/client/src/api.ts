@@ -49,7 +49,7 @@ function send(
 
 /**
  * Sends one photo or video: straight to the storage where the backend allows it, otherwise
- * (or if that fails) through openbean as the raw request body.
+ * (or if that fails) through openbean as the raw request body. Returns its media id.
  */
 export async function uploadMedia(
   postId: number,
@@ -68,11 +68,15 @@ export async function uploadMedia(
       console.warn("Direct upload failed, sending through openbean:", err.message);
     });
     if (token) {
-      await api.post(`/posts/${postId}/media/direct/finish`, { ...meta, order, token });
-      return;
+      const stored = await api.post<{ id: number }>(`/posts/${postId}/media/direct/finish`, {
+        ...meta,
+        order,
+        token,
+      });
+      return stored.id;
     }
   }
-  await send(
+  const stored = await send(
     `/api/posts/${postId}/media?order=${order}`,
     {
       "Content-Type": file.type || "application/octet-stream",
@@ -83,4 +87,5 @@ export async function uploadMedia(
     file,
     onProgress,
   );
+  return (JSON.parse(stored) as { id: number }).id;
 }

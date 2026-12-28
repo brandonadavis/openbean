@@ -98,6 +98,8 @@ export type PostView = Post & {
   people: Pick<Person, "id" | "name">[];
   photos: PhotoView[];
 };
+/** An unpublished post of one's own. `uploading` while some device is still sending its media. */
+export type DraftView = PostView & { uploading: boolean };
 export type CommentView = Comment & { author: Author; liked_by_me: boolean };
 /** `prev_id`/`next_id` walk the feed order: prev is older, next is newer. */
 export type PostDetail = PostView & {
