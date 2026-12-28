@@ -11,6 +11,9 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const BODY_MAX = 10_000;
 
+/** Longer than a phone's timers get delayed, short enough not to wait on one that's gone. */
+const UPLOADING_FOR = 60_000;
+
 type PostRow = Post & { author_name: string; author_avatar: string | null };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -106,6 +109,36 @@ const personWhere = (person: string | undefined): [sql: string, params: unknown[
     : ["1 = 1", []];
 
 export function postRoutes(app: Hono<AppEnv>) {
+  /**
+   * Post id → when a device last said it was uploading to it. Only in memory: after a
+   * restart, a draft still being uploaded is listed until its device next says so.
+   */
+  const uploading = new Map<number, number>();
+
+  /** One's own unpublished posts. */
+  app.get("/api/drafts", async (c) => {
+    const user = c.get("user");
+    const rows = await c.env.db.all<PostRow>(
+      `SELECT p.*, ${AUTHOR_COLS} FROM posts p JOIN users u ON u.id = p.author_id
+       WHERE p.published_at IS NULL AND p.author_id = ? ORDER BY p.id DESC`,
+      user.id,
+    );
+    const since = Date.now() - UPLOADING_FOR;
+    for (const [id, at] of uploading) if (at < since) uploading.delete(id);
+    const posts = await hydrate(c.env.db, c.env.backend, rows, user);
+    return c.json(posts.map((post) => ({ ...post, uploading: uploading.has(post.id) })));
+  });
+
+  /** Sent every so often by a device while it uploads, and once when it stops. */
+  app.put("/api/posts/:id/uploading", async (c) => {
+    const post = await editablePost(c);
+    if (!post) return c.json({ error: "Not found" }, 404);
+    const { active } = await c.req.json<{ active?: boolean }>();
+    if (active) uploading.set(post.id, Date.now());
+    else uploading.delete(post.id);
+    return c.json({ ok: true });
+  });
+
   // Feed (cursor) and calendar (from/to) share one query — same filters, different window.
   app.get("/api/posts", async (c) => {
     const user = c.get("user");
@@ -235,6 +268,7 @@ export function postRoutes(app: Hono<AppEnv>) {
     if (!post.published_at) {
       await c.env.db.run("UPDATE posts SET published_at = ? WHERE id = ?", now(), post.id);
     }
+    uploading.delete(post.id);
     return c.json(await c.env.db.first<Post>("SELECT * FROM posts WHERE id = ?", post.id));
   });
 }

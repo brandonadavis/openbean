@@ -120,6 +120,26 @@ test("draft is hidden until published, then appears in the feed", async () => {
   assert.equal((await json(await call("ada", "/api/posts"))).posts.length, 1);
 });
 
+test("drafts are listed for their author alone, and marked while uploading", async () => {
+  const { id } = await json(await call("bob", "/api/posts", { body: "{}", method: "POST" }));
+  const mine = async (as: string) =>
+    (await json(await call(as, "/api/drafts"))).find((d: { id: number }) => d.id === id);
+  const say = (as: string, active: boolean) =>
+    call(as, `/api/posts/${id}/uploading`, { body: JSON.stringify({ active }), method: "PUT" });
+
+  assert.equal((await mine("bob")).uploading, false);
+  assert.equal(await mine("ada"), undefined);
+  assert.equal((await say("cid", true)).status, 404);
+  await say("bob", true);
+  assert.equal((await mine("bob")).uploading, true);
+  await say("bob", false);
+  assert.equal((await mine("bob")).uploading, false);
+
+  await call("bob", `/api/posts/${id}/publish`, { method: "POST" });
+  assert.equal(await mine("bob"), undefined);
+  await call("bob", `/api/posts/${id}`, { method: "DELETE" });
+});
+
 test("private posts are hidden from members without access, but not from their author", async () => {
   const post = await json(
     await call("bob", "/api/posts", {

@@ -1,72 +1,59 @@
 <script setup lang="ts">
-import { computed, markRaw, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, toRefs, watch } from "vue";
 import { exifDate } from "../exif.ts";
-import { today } from "../format.ts";
-import { preview } from "../preview.ts";
+import {
+  addFile,
+  blank,
+  composer,
+  forget,
+  fromServer,
+  type Item,
+  pick,
+  restore,
+  revoke,
+  send,
+  sending,
+  setAside,
+  toDraft,
+} from "../stores/composer.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import type { CachedPost } from "../stores/posts.ts";
-import { createPost, savePost } from "../stores/posts.ts";
+import { savePost } from "../stores/posts.ts";
 import AppIcon from "./AppIcon.vue";
 import BusyOverlay from "./BusyOverlay.vue";
-import PhotoCarousel, { type CarouselImage } from "./PhotoCarousel.vue";
+import PhotoCarousel from "./PhotoCarousel.vue";
 
-/** With a post it edits in place; without one it composes a new one. */
+/**
+ * With a post it edits in place; without one it composes a new one. An edit lives and dies
+ * with this component, a new post in the composer store.
+ */
 const props = defineProps<{ post?: CachedPost }>();
-const emit = defineEmits<{ saved: [id: number]; cancel: [] }>();
-
-/** One list for both kinds: already uploaded (`mediaId`) or just picked (`file`). */
-type Item = CarouselImage & {
-  file?: File;
-  mediaId?: number;
-  /** Picked, but not something this browser can show. It uploads all the same. */
-  unreadable?: boolean;
-};
+const emit = defineEmits<{ saved: []; cancel: [] }>();
 
 const picker = ref<HTMLInputElement | null>(null);
 const camera = ref<HTMLInputElement | null>(null);
-const items = ref<Item[]>([]);
-/** Media dropped from an existing post — deleted server-side on save, not before. */
-const removed = ref<number[]>([]);
-const index = ref(0);
 
-const body = ref("");
-const postDate = ref(today());
-const isPrivate = ref(false);
-const tagged = ref<number[]>([]);
-
-const submitting = ref(false);
-const progress = ref(0);
-const error = ref("");
+const form = props.post ? reactive(blank()) : composer;
+const { body, index, isPrivate, items, postDate, postId, removed, tagged } = toRefs(form);
+const status = props.post ? reactive({ active: false, error: "", progress: 0 }) : sending;
+const { active: submitting, error, progress } = toRefs(status);
 const notice = ref("");
 
 const current = computed(() => items.value[index.value]);
 
-/** Object URLs belong to picked items only; the rest are ordinary paths. */
-function revoke(item: Item) {
-  if (!item.file) return;
-  if (item.display_url) URL.revokeObjectURL(item.display_url);
-  if (item.video_url) URL.revokeObjectURL(item.video_url);
-}
-
-function revokePicked() {
-  for (const item of items.value) revoke(item);
-}
-
-/** (Re)fills the form from the post being edited, or empties it for a new one. */
+/** (Re)fills the form from the post being edited. */
 function reset() {
-  revokePicked();
-  items.value = props.post?.photos.map((photo) => ({ ...photo, mediaId: photo.id })) ?? [];
-  removed.value = [];
-  index.value = 0;
-  body.value = props.post?.body ?? "";
-  postDate.value = props.post?.post_date ?? today();
-  isPrivate.value = !!props.post?.is_private;
-  tagged.value = props.post?.people.map((person) => person.id) ?? [];
+  if (!props.post) return;
+  items.value.forEach(revoke);
+  Object.assign(form, fromServer(props.post));
 }
 
 watch(() => props.post?.id, reset, { immediate: true });
 
-onMounted(() => loadPeople().catch(() => {}));
+onMounted(() => {
+  loadPeople().catch(() => {});
+  if (!props.post) restore();
+});
 
 function toggleTag(id: number) {
   tagged.value = tagged.value.includes(id)
@@ -74,32 +61,11 @@ function toggleTag(id: number) {
     : [...tagged.value, id];
 }
 
-/** By name as well, because desktop browsers give a .heic or .mov no type at all. */
-const isVideo = (file: File) =>
-  file.type ? file.type.startsWith("video/") : /\.(mp4|mov|m4v|webm|3gp)$/i.test(file.name);
-
 function add(event: Event) {
   const input = event.target as HTMLInputElement;
-  for (const picked of input.files ?? []) {
-    const id = crypto.randomUUID();
-    const file = markRaw(picked);
-    if (isVideo(file)) {
-      items.value.push({ file, id, type: "video", video_url: URL.createObjectURL(file) });
-      continue;
-    }
-    items.value.push({ file, id, type: "image" });
-    // Found by id, not captured: the list holds reactive proxies, and the photo may have
-    // been removed by the time its preview is done.
-    const found = () => items.value.find((item) => item.id === id);
-    preview(file)
-      .then(({ blob, height, width }) => {
-        const item = found();
-        if (item) Object.assign(item, { display_url: URL.createObjectURL(blob), height, width });
-      })
-      .catch(() => {
-        const item = found();
-        if (item) item.unreadable = true;
-      });
+  for (const file of input.files ?? []) {
+    if (props.post) addFile(form, file);
+    else pick(file);
   }
   // Reset so picking the same file twice in a row still fires a change event.
   input.value = "";
@@ -110,6 +76,7 @@ function remove(at: number) {
   if (!gone) return;
   revoke(gone);
   if (gone.mediaId) removed.value.push(gone.mediaId);
+  else if (!props.post) forget(gone);
 }
 
 async function useMetadataDate() {
@@ -126,29 +93,28 @@ async function useMetadataDate() {
 
 async function submit() {
   if (submitting.value) return;
-  submitting.value = true;
-  progress.value = 0;
-  error.value = "";
   notice.value = "";
+  if (!props.post) {
+    if (await send()) emit("saved");
+    return;
+  }
+  Object.assign(status, { active: true, error: "", progress: 0 });
   try {
-    const draft = {
-      body: body.value.trim(),
-      is_private: isPrivate.value,
-      person_ids: tagged.value,
-      post_date: postDate.value,
-    };
-    const files = items.value.map((item) => item.file).filter((file) => file !== undefined);
-    const onProgress = (fraction: number) => (progress.value = fraction);
-    const { failed, id, reason } = props.post
-      ? await savePost(props.post, draft, files, removed.value, onProgress)
-      : await createPost(draft, files, onProgress);
-    // Either way the form no longer matches the server: an edit is now the fetched
-    // post, a new post is a blank slate.
+    const { failed, reason } = await savePost(
+      props.post,
+      toDraft(form),
+      items.value,
+      removed.value,
+      (fraction) => {
+        progress.value = fraction;
+      },
+    );
+    // Either way the form no longer matches the server.
     reset();
     if (failed > 0) {
       notice.value = `Saved, but ${failed} file${failed > 1 ? "s" : ""} failed to upload: ${reason}. Edit the post to add ${failed > 1 ? "them" : "it"} again.`;
     } else {
-      emit("saved", id);
+      emit("saved");
     }
   } catch (err) {
     error.value = (err as Error).message;
@@ -157,12 +123,18 @@ async function submit() {
   }
 }
 
-onBeforeUnmount(revokePicked);
+function leaveDraft() {
+  setAside().catch(() => {});
+}
+
+onBeforeUnmount(() => {
+  if (props.post) items.value.forEach(revoke);
+});
 </script>
 
 <template>
   <div class="compose container">
-    <h1>{{ post ? "Edit post" : "New post" }}</h1>
+    <h1>{{ post ? "Edit post" : postId ? "Draft" : "New post" }}</h1>
 
     <input ref="picker" type="file" accept="image/*,video/*" multiple hidden @change="add" />
     <input ref="camera" type="file" accept="image/*" capture="environment" hidden @change="add" />
@@ -207,7 +179,7 @@ onBeforeUnmount(revokePicked);
       <ul class="thumbs">
         <li v-for="(item, i) in items" :key="item.id">
           <button
-            class="thumbs__item"
+            class="thumb thumbs__item"
             type="button"
             :class="{ 'thumbs__item--active': i === index }"
             :aria-label="`Show ${item.type ?? 'photo'} ${i + 1}`"
@@ -220,7 +192,7 @@ onBeforeUnmount(revokePicked);
         </li>
         <li>
           <button
-            class="thumbs__item thumbs__add"
+            class="thumb thumbs__item thumbs__add"
             type="button"
             aria-label="Add more photos or videos"
             @click="picker?.click()"
@@ -289,6 +261,15 @@ onBeforeUnmount(revokePicked);
           @click="emit('cancel')"
         >
           Cancel
+        </button>
+        <button
+          v-else-if="postId"
+          class="button"
+          type="button"
+          :disabled="submitting"
+          @click="leaveDraft"
+        >
+          Finish later
         </button>
         <button
           class="button button-primary compose__submit"
@@ -387,25 +368,12 @@ onBeforeUnmount(revokePicked);
 }
 
 .thumbs__item {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
   padding: 0;
   border: var(--border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  overflow: hidden;
 }
 
 .thumbs__item--active {
   border: 2px solid var(--color-accent);
-}
-
-.thumbs__item img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .compose__form {
