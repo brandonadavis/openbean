@@ -306,6 +306,7 @@ onBeforeUnmount(() => {
 
             <p v-if="post.published_at" class="modal__posted muted">
               Posted <time :datetime="post.published_at">{{ ago(post.published_at) }}</time>
+              <template v-if="post.is_private"> · private</template>
             </p>
 
             <div class="modal__actions">
