@@ -16,7 +16,10 @@ const backdated = computed(
   <div class="byline">
     <UserAvatar :name="post.author.name" :url="post.author.avatar_url" />
     <div class="byline__text">
-      <p class="byline__name">{{ post.author.name }}</p>
+      <div class="byline__top">
+        <p class="byline__name">{{ post.author.name }}</p>
+        <span v-if="post.is_private" class="byline__private">Private</span>
+      </div>
       <p v-if="backdated" class="muted">
         <time :datetime="post.post_date">{{ fullDay(post.post_date) }}</time>
       </p>
@@ -44,7 +47,24 @@ const backdated = computed(
   white-space: nowrap;
 }
 
+.byline__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .byline__name {
   font-weight: 600;
+}
+
+/* A long name gives way to it. */
+.byline__private {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 18px;
 }
 </style>
