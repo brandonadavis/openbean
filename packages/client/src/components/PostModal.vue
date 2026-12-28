@@ -421,8 +421,6 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   overflow: visible;
-  /* The page is hidden while typing; see style.css. */
-  visibility: visible;
   background: var(--color-bg);
   color: inherit;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;

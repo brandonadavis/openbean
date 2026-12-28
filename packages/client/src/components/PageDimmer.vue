@@ -30,18 +30,7 @@ defineProps<{ open: boolean }>();
   background: rgb(0 0 0 / 0.45);
   /* 1 is fully dimmed. useSheetDrag lowers it as the sheet is pulled down. */
   opacity: var(--backdrop, 1);
-  transition:
-    opacity var(--settle, 0s) ease-out,
-    background-color 0s 300ms;
-}
-
-/* The iOS keyboard is see-through round its edges and its floating button, so while it's
-   up there is only the sheet's own colour behind it. */
-@media (max-width: 959px) and (pointer: coarse) {
-  :global(body:has(dialog textarea:focus) > .dimmer) {
-    background: var(--color-bg);
-    transition-delay: 0s;
-  }
+  transition: opacity var(--settle, 0s) ease-out;
 }
 
 /* In step with the sheet's own, in PostModal. */
