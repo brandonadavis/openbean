@@ -301,6 +301,10 @@ onBeforeUnmount(() => {
           >
             <PostCaption :post="post" class="modal__caption" />
 
+            <p v-if="post.published_at" class="modal__posted muted">
+              Posted <time :datetime="post.published_at">{{ ago(post.published_at) }}</time>
+            </p>
+
             <div class="modal__actions">
               <LikeButton
                 :liked="post.liked_by_me"
@@ -510,13 +514,6 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-/* No room for both dates between the buttons; the photo's own is the one to keep. */
-@media (max-width: 959px) {
-  .modal__byline :deep(.byline__posted) {
-    display: none;
-  }
-}
-
 .modal__tools {
   display: flex;
   align-items: center;
@@ -602,21 +599,27 @@ onBeforeUnmount(() => {
   padding: var(--space-4) var(--space-4) 0;
 }
 
-.modal__actions {
-  display: flex;
-  gap: var(--space-5);
-  padding: var(--space-1) var(--space-4);
+.modal__posted {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
 }
 
-/* Its dots, rather than its touch target, line up with the edge of the text. */
+.modal__actions {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: var(--border);
+}
+
+/* Spaces its dots, rather than its touch target, like the other two icons. */
 .modal__menu {
-  margin: 0 -12px 0 auto;
+  margin-left: -10px;
 }
 
 .modal__comments {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4) var(--space-4);
+  padding: var(--space-4);
 }
 
 /* Most loads are quicker than this, and a word that flashes up reads as a glitch. */
