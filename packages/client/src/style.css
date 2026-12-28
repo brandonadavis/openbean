@@ -93,13 +93,6 @@ html {
      browser with a classic scrollbar that would reclaim its width and shift the page
      sideways; reserving the gutter keeps the two states the same width. */
   scrollbar-gutter: stable;
-  /* What PageDimmer is measured from, so that it covers the whole page. */
-  position: relative;
-}
-
-/* A short page still needs dimming to the bottom of the screen. */
-html:has(> body > .dimmer) {
-  min-height: 100lvh;
 }
 
 body {

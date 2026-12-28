@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useRoute, useRouter } from "vue-router";
 import { useKeyboardFit } from "../composables/keyboard-fit.ts";
 import { SHEET_MS } from "../composables/open-post.ts";
-import { dimmer } from "../composables/page-dimmer.ts";
 import { usePendingMedia } from "../composables/pending-media.ts";
 import { useScrollLock } from "../composables/scroll-lock.ts";
 import { useSheetDrag } from "../composables/sheet-drag.ts";
@@ -33,8 +32,7 @@ import UserAvatar from "./UserAvatar.vue";
 
 /**
  * A sheet on a phone, a two-pane dialog on a desktop. The list that opens it wraps it in
- * <Transition name="sheet"> with a PageDimmer beside it, and it stays up while `postId`
- * steps from post to post.
+ * <Transition name="sheet">, and it stays up while `postId` steps from post to post.
  */
 const props = defineProps<{ postId: number }>();
 const emit = defineEmits<{ close: [] }>();
@@ -114,7 +112,7 @@ function dismiss() {
   if (!editing.value && !deleting.value) emit("close");
 }
 
-useSheetDrag(dialog, scroller, dimmer, {
+useSheetDrag(dialog, scroller, {
   // Natively, so the feed can be touched at once; the dialog's `close` event does the rest.
   dismissed: () => dialog.value?.close(),
   enabled: () => !editing.value && !deleting.value && !matchMedia("(min-width: 960px)").matches,
@@ -411,6 +409,8 @@ onBeforeUnmount(() => {
 .modal {
   /* Clears the notch, and leaves a strip of the feed showing above the sheet. */
   --sheet-top: calc(var(--safe-top) + var(--space-4));
+  /* 1 is fully dimmed. useSheetDrag lowers it as the sheet is pulled down. */
+  --backdrop: 1;
 
   width: min(100%, var(--content-width));
   max-width: none;
@@ -424,23 +424,12 @@ onBeforeUnmount(() => {
   background: var(--color-bg);
   color: inherit;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  /* Not a shadow so much as more sheet: iOS can pan past the bottom of the screen to keep
-     a focused field above the keyboard, and would show the feed down there. */
-  box-shadow: 0 60vh 0 0 var(--color-bg);
 }
 
-/* PageDimmer does the dimming, and says why. Not just transparent: iOS would still see it. */
 .modal::backdrop {
-  display: none;
-}
-
-/* Takes the backdrop's clicks, which land on the dialog. Fixed too, so it has to stop short
-   of the top edge or iOS would fill in the strip above. */
-.modal::before {
-  content: "";
-  position: fixed;
-  inset: 8px 0 0;
-  z-index: -1;
+  background: rgb(0 0 0 / 0.45);
+  opacity: var(--backdrop, 1);
+  transition: opacity var(--settle, 0s) ease-out;
 }
 
 /* The sheet fills what the keyboard leaves, wherever iOS has panned to. */
@@ -456,13 +445,15 @@ onBeforeUnmount(() => {
 
 /* Durations are SHEET_MS in open-post.ts. The curve is Apple's sheet: quick to start, a
    long settle, no bounce. */
-.modal.sheet-enter-active {
+.modal.sheet-enter-active,
+.modal.sheet-enter-active::backdrop {
   transition:
     transform 340ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 340ms ease-out;
 }
 
-.modal.sheet-leave-active {
+.modal.sheet-leave-active,
+.modal.sheet-leave-active::backdrop {
   transition:
     transform 220ms cubic-bezier(0.4, 0, 1, 1),
     opacity 220ms ease-in;
@@ -471,6 +462,11 @@ onBeforeUnmount(() => {
 .modal.sheet-enter-from,
 .modal.sheet-leave-to {
   transform: translateY(100%);
+}
+
+.modal.sheet-enter-from::backdrop,
+.modal.sheet-leave-to::backdrop {
+  opacity: 0;
 }
 
 .modal__panel {
@@ -766,11 +762,13 @@ onBeforeUnmount(() => {
     max-height: min(780px, 100dvh - 64px);
   }
 
-  .modal.sheet-enter-active {
+  .modal.sheet-enter-active,
+  .modal.sheet-enter-active::backdrop {
     transition-duration: 220ms;
   }
 
-  .modal.sheet-leave-active {
+  .modal.sheet-leave-active,
+  .modal.sheet-leave-active::backdrop {
     transition-duration: 160ms;
   }
 

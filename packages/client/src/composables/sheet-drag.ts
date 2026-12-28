@@ -18,7 +18,6 @@ const GLIDE = "cubic-bezier(0.3, 0.6, 0.4, 1)";
 export function useSheetDrag(
   sheet: Ref<HTMLElement | null>,
   scroller: Ref<HTMLElement | null>,
-  dimmer: Ref<HTMLElement | null>,
   opts: { enabled: () => boolean; dismissed: () => void },
 ) {
   let start: { x: number; y: number } | null = null;
@@ -27,15 +26,14 @@ export function useSheetDrag(
   let dragging = false;
   let leaving = false;
 
-  /** Puts the sheet `y` down the screen, over `ms`. The dimmer keeps pace. */
+  /** Puts the sheet `y` down the screen, over `ms`. The backdrop's CSS reads the same two. */
   const move = (y: number, ms = 0) => {
     const el = sheet.value;
     if (!el) return;
     el.style.transition = ms ? `transform ${ms}ms ${GLIDE}` : "none";
     el.style.transform = y ? `translateY(${y}px)` : "";
-    dimmer.value?.style.setProperty("--settle", `${ms}ms`);
-    const dim = Math.max(0, 1 - y / el.offsetHeight);
-    dimmer.value?.style.setProperty("--backdrop", String(dim));
+    el.style.setProperty("--settle", `${ms}ms`);
+    el.style.setProperty("--backdrop", String(Math.max(0, 1 - y / el.offsetHeight)));
   };
 
   /**
@@ -44,10 +42,12 @@ export function useSheetDrag(
    */
   const fade = (el: HTMLElement) =>
     Promise.allSettled(
-      [el, dimmer.value].map(
-        (target) =>
-          target?.animate({ opacity: 0 }, { duration: 200, easing: "ease-out", fill: "forwards" })
-            .finished,
+      [undefined, "::backdrop"].map(
+        (pseudoElement) =>
+          el.animate(
+            { opacity: 0 },
+            { duration: 200, easing: "ease-out", fill: "forwards", pseudoElement },
+          ).finished,
       ),
     );
 

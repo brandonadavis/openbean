@@ -1,7 +1,7 @@
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-/** How long PostModal's enter and leave take. Keep in step with its CSS and PageDimmer's. */
+/** How long PostModal's enter and leave take. Keep in step with its CSS. */
 export const SHEET_MS = { enter: 340, leave: 220 };
 
 /** The post open over a list, whose route carries it as an optional :id. */
