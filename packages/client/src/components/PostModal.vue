@@ -546,6 +546,7 @@ onBeforeUnmount(() => {
 
 .modal__media {
   position: relative;
+  background: #0b0b0b;
   touch-action: manipulation;
 }
 
@@ -553,6 +554,7 @@ onBeforeUnmount(() => {
   /* Leaves a tall portrait enough room for its caption to show underneath. */
   max-height: 68dvh;
   border-radius: 0;
+  background: none;
 }
 
 .modal__burst {
@@ -863,7 +865,6 @@ onBeforeUnmount(() => {
   .modal__media {
     grid-area: media;
     min-height: 0;
-    background: #0b0b0b;
   }
 
   .modal__media :deep(.carousel) {
@@ -875,7 +876,6 @@ onBeforeUnmount(() => {
     max-height: none;
     /* Over the photo's own ratio, which is set inline. */
     aspect-ratio: auto !important;
-    background: none;
   }
 
   .modal__body {

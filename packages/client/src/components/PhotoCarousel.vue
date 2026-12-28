@@ -307,6 +307,8 @@ watch(
 
 .carousel__track {
   display: flex;
+  /* Said outright, or it narrows to keep the ratio once a max-height cuts it short. */
+  width: 100%;
   overflow-x: auto;
   /* Reserve the box before the photos arrive. Without it a lazily-loaded image pops the
      card open as it scrolls into view and scroll anchoring lurches to compensate.
