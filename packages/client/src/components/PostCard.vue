@@ -3,9 +3,7 @@ import { ref } from "vue";
 import { usePendingMedia } from "../composables/pending-media.ts";
 import { useLoadNear } from "../composables/viewport.ts";
 import type { CachedPost } from "../stores/posts.ts";
-import { toggleLike } from "../stores/posts.ts";
 import AppIcon from "./AppIcon.vue";
-import LikeButton from "./LikeButton.vue";
 import PhotoCarousel from "./PhotoCarousel.vue";
 import PostByline from "./PostByline.vue";
 import PostCaption from "./PostCaption.vue";
@@ -51,16 +49,10 @@ function onKey(event: KeyboardEvent) {
       :load="load"
     />
 
-    <footer class="post__actions">
-      <LikeButton
-        :liked="post.liked_by_me"
-        :count="post.like_count"
-        noun="post"
-        @toggle="toggleLike(post).catch(() => {})"
-      />
+    <footer v-if="post.comment_count > 1" class="post__actions">
       <button class="button-bare action" type="button" aria-label="Comments" @click.stop="emit('open')">
         <AppIcon name="comment" />
-        <span v-if="post.comment_count">{{ post.comment_count }}</span>
+        <span>{{ post.comment_count }}</span>
       </button>
     </footer>
   </article>
@@ -92,7 +84,6 @@ function onKey(event: KeyboardEvent) {
 
 .post__actions {
   display: flex;
-  gap: var(--space-5);
   margin-top: calc(var(--space-2) * -1);
   padding: 0 var(--space-4);
 }

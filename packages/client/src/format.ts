@@ -27,6 +27,10 @@ export function day(isoDate: string) {
   });
 }
 
+/** "December 25, 2026" */
+export const fullDay = (isoDate: string) =>
+  new Date(`${isoDate}T00:00:00`).toLocaleDateString(undefined, { dateStyle: "long" });
+
 /** The "YYYY-MM-DD" a moment fell on, here. */
 export const localDate = (iso: string) => new Date(iso).toLocaleDateString("sv");
 

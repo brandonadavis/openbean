@@ -22,12 +22,20 @@ export function useKeyboardFit(sheet: Ref<HTMLElement | null>) {
     el.style.setProperty("--view-height", `${view.height}px`);
   }
 
+  /** iOS scrolled the field into view before the sheet shrank, which can hide it again. */
+  function resize() {
+    fit();
+    const field = document.activeElement;
+    if (!sheet.value?.hasAttribute("data-keyboard") || !field?.matches("textarea, input")) return;
+    if (sheet.value.contains(field)) field.scrollIntoView({ block: "nearest" });
+  }
+
   onMounted(() => {
-    view?.addEventListener("resize", fit);
+    view?.addEventListener("resize", resize);
     view?.addEventListener("scroll", fit);
   });
   onBeforeUnmount(() => {
-    view?.removeEventListener("resize", fit);
+    view?.removeEventListener("resize", resize);
     view?.removeEventListener("scroll", fit);
   });
 }

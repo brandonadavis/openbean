@@ -93,13 +93,6 @@ html {
      browser with a classic scrollbar that would reclaim its width and shift the page
      sideways; reserving the gutter keeps the two states the same width. */
   scrollbar-gutter: stable;
-  /* What PageDimmer is measured from, so that it covers the whole page. */
-  position: relative;
-}
-
-/* A short page still needs dimming to the bottom of the screen. */
-html:has(> body > .dimmer) {
-  min-height: 100lvh;
 }
 
 body {
@@ -112,20 +105,6 @@ body {
      What this drops is the standalone-PWA pull-to-refresh, which restarts the whole app
      — a white relaunch — on a gesture people make while reading a feed. */
   overscroll-behavior-y: contain;
-}
-
-/* Typing in a dialog hides the page, which would show through the iOS keyboard. The dialog
-   makes itself visible again. Hidden, not removed, so the page keeps its scroll position,
-   and brought back only once the keyboard has slid away. */
-@media (max-width: 959px) and (pointer: coarse) {
-  #app {
-    transition: visibility 0s 300ms;
-  }
-
-  #app:has(dialog textarea:focus) {
-    visibility: hidden;
-    transition-delay: 0s;
-  }
 }
 
 button {

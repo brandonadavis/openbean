@@ -2,7 +2,6 @@
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
-import PageDimmer from "../components/PageDimmer.vue";
 import PostCard from "../components/PostCard.vue";
 import PostModal from "../components/PostModal.vue";
 import { SHEET_MS, useOpenPost } from "../composables/open-post.ts";
@@ -69,7 +68,6 @@ watch(
       <button class="button" type="button" @click="loadMore">Retry</button>
     </p>
 
-    <PageDimmer :open="!!openId" />
     <Transition name="sheet" :duration="SHEET_MS">
       <PostModal v-if="openId" :post-id="openId" @close="close" />
     </Transition>

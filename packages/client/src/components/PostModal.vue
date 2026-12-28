@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useRoute, useRouter } from "vue-router";
 import { useKeyboardFit } from "../composables/keyboard-fit.ts";
 import { SHEET_MS } from "../composables/open-post.ts";
-import { dimmer } from "../composables/page-dimmer.ts";
 import { usePendingMedia } from "../composables/pending-media.ts";
 import { useScrollLock } from "../composables/scroll-lock.ts";
 import { useSheetDrag } from "../composables/sheet-drag.ts";
@@ -33,8 +32,7 @@ import UserAvatar from "./UserAvatar.vue";
 
 /**
  * A sheet on a phone, a two-pane dialog on a desktop. The list that opens it wraps it in
- * <Transition name="sheet"> with a PageDimmer beside it, and it stays up while `postId`
- * steps from post to post.
+ * <Transition name="sheet">, and it stays up while `postId` steps from post to post.
  */
 const props = defineProps<{ postId: number }>();
 const emit = defineEmits<{ close: [] }>();
@@ -114,7 +112,7 @@ function dismiss() {
   if (!editing.value && !deleting.value) emit("close");
 }
 
-useSheetDrag(dialog, scroller, dimmer, {
+useSheetDrag(dialog, scroller, {
   // Natively, so the feed can be touched at once; the dialog's `close` event does the rest.
   dismissed: () => dialog.value?.close(),
   enabled: () => !editing.value && !deleting.value && !matchMedia("(min-width: 960px)").matches,
@@ -128,8 +126,11 @@ async function fit() {
   el.style.height = "auto";
   // scrollHeight leaves the border out.
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  // It scrolls with the comments, so a new line could end up below the edge.
+  if (el === document.activeElement) el.scrollIntoView({ block: "nearest" });
 }
-watch([draft, editing], fit);
+// The box itself too: each post gets a new one.
+watch([draft, composer], fit);
 
 async function send() {
   const target = post.value;
@@ -303,6 +304,10 @@ onBeforeUnmount(() => {
           >
             <PostCaption :post="post" class="modal__caption" />
 
+            <p v-if="post.published_at" class="modal__posted muted">
+              Posted <time :datetime="post.published_at">{{ ago(post.published_at) }}</time>
+            </p>
+
             <div class="modal__actions">
               <LikeButton
                 :liked="post.liked_by_me"
@@ -334,7 +339,7 @@ onBeforeUnmount(() => {
                 Loading comments…
               </p>
               <p v-else-if="post.comments?.length === 0" class="status">
-                No comments yet. Say something nice.
+                No comments yet
               </p>
               <article v-for="comment in post.comments" :key="comment.id" class="comment">
                 <UserAvatar :name="comment.author.name" :url="comment.author.avatar_url" :size="32" />
@@ -371,37 +376,37 @@ onBeforeUnmount(() => {
                 </div>
               </article>
             </section>
+
+            <form class="modal__composer" @submit.prevent="send">
+              <p v-if="error" class="error" role="alert">{{ error }}</p>
+              <div class="modal__field">
+                <textarea
+                  ref="composer"
+                  v-model="draft"
+                  rows="1"
+                  placeholder="Add a comment…"
+                  aria-label="Comment"
+                  autocapitalize="sentences"
+                  enterkeyhint="enter"
+                  @keydown.enter.meta.prevent="send"
+                  @keydown.enter.ctrl.prevent="send"
+                />
+                <Transition name="send">
+                  <button
+                    v-if="draft.trim()"
+                    class="modal__send"
+                    type="submit"
+                    aria-label="Post comment"
+                    :disabled="sending"
+                  >
+                    <AppIcon name="arrowUp" :size="20" />
+                  </button>
+                </Transition>
+              </div>
+            </form>
           </div>
         </template>
       </div>
-
-      <form v-if="post && !editing" class="modal__composer" @submit.prevent="send">
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <div class="modal__field">
-          <textarea
-            ref="composer"
-            v-model="draft"
-            rows="1"
-            placeholder="Add a comment…"
-            aria-label="Comment"
-            autocapitalize="sentences"
-            enterkeyhint="enter"
-            @keydown.enter.meta.prevent="send"
-            @keydown.enter.ctrl.prevent="send"
-          />
-          <Transition name="send">
-            <button
-              v-if="draft.trim()"
-              class="modal__send"
-              type="submit"
-              aria-label="Post comment"
-              :disabled="sending"
-            >
-              <AppIcon name="arrowUp" :size="20" />
-            </button>
-          </Transition>
-        </div>
-      </form>
     </div>
     <BusyOverlay v-if="deleting" label="Deleting" />
   </dialog>
@@ -411,6 +416,8 @@ onBeforeUnmount(() => {
 .modal {
   /* Clears the notch, and leaves a strip of the feed showing above the sheet. */
   --sheet-top: calc(var(--safe-top) + var(--space-4));
+  /* 1 is fully dimmed. useSheetDrag lowers it as the sheet is pulled down. */
+  --backdrop: 1;
 
   width: min(100%, var(--content-width));
   max-width: none;
@@ -421,28 +428,15 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   overflow: visible;
-  /* The page is hidden while typing; see style.css. */
-  visibility: visible;
   background: var(--color-bg);
   color: inherit;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  /* Not a shadow so much as more sheet: iOS can pan past the bottom of the screen to keep
-     a focused field above the keyboard, and would show the feed down there. */
-  box-shadow: 0 60vh 0 0 var(--color-bg);
 }
 
-/* PageDimmer does the dimming, and says why. Not just transparent: iOS would still see it. */
 .modal::backdrop {
-  display: none;
-}
-
-/* Takes the backdrop's clicks, which land on the dialog. Fixed too, so it has to stop short
-   of the top edge or iOS would fill in the strip above. */
-.modal::before {
-  content: "";
-  position: fixed;
-  inset: 8px 0 0;
-  z-index: -1;
+  background: rgb(0 0 0 / 0.45);
+  opacity: var(--backdrop, 1);
+  transition: opacity var(--settle, 0s) ease-out;
 }
 
 /* The sheet fills what the keyboard leaves, wherever iOS has panned to. */
@@ -458,13 +452,15 @@ onBeforeUnmount(() => {
 
 /* Durations are SHEET_MS in open-post.ts. The curve is Apple's sheet: quick to start, a
    long settle, no bounce. */
-.modal.sheet-enter-active {
+.modal.sheet-enter-active,
+.modal.sheet-enter-active::backdrop {
   transition:
     transform 340ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 340ms ease-out;
 }
 
-.modal.sheet-leave-active {
+.modal.sheet-leave-active,
+.modal.sheet-leave-active::backdrop {
   transition:
     transform 220ms cubic-bezier(0.4, 0, 1, 1),
     opacity 220ms ease-in;
@@ -473,6 +469,11 @@ onBeforeUnmount(() => {
 .modal.sheet-enter-from,
 .modal.sheet-leave-to {
   transform: translateY(100%);
+}
+
+.modal.sheet-enter-from::backdrop,
+.modal.sheet-leave-to::backdrop {
+  opacity: 0;
 }
 
 .modal__panel {
@@ -516,13 +517,6 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-/* No room for both dates between the buttons; the photo's own is the one to keep. */
-@media (max-width: 959px) {
-  .modal__byline :deep(.byline__posted) {
-    display: none;
-  }
-}
-
 .modal__tools {
   display: flex;
   align-items: center;
@@ -552,6 +546,7 @@ onBeforeUnmount(() => {
 
 .modal__media {
   position: relative;
+  background: #0b0b0b;
   touch-action: manipulation;
 }
 
@@ -559,6 +554,7 @@ onBeforeUnmount(() => {
   /* Leaves a tall portrait enough room for its caption to show underneath. */
   max-height: 68dvh;
   border-radius: 0;
+  background: none;
 }
 
 .modal__burst {
@@ -608,21 +604,27 @@ onBeforeUnmount(() => {
   padding: var(--space-4) var(--space-4) 0;
 }
 
-.modal__actions {
-  display: flex;
-  gap: var(--space-5);
-  padding: var(--space-1) var(--space-4);
+.modal__posted {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
 }
 
-/* Its dots, rather than its touch target, line up with the edge of the text. */
+.modal__actions {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: var(--border);
+}
+
+/* Spaces its dots, rather than its touch target, like the other two icons. */
 .modal__menu {
-  margin: 0 -12px 0 auto;
+  margin-left: -10px;
 }
 
 .modal__comments {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4) var(--space-4);
+  padding: var(--space-4);
 }
 
 /* Most loads are quicker than this, and a word that flashes up reads as a glitch. */
@@ -667,22 +669,31 @@ onBeforeUnmount(() => {
 .comment__meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
   padding-left: var(--space-3);
   /* The controls keep their full touch size; the row they sit in needn't look it. */
   margin: -6px 0;
 }
 
 .comment__like {
-  min-width: var(--tap-target);
-  justify-content: center;
+  position: relative;
   font-size: var(--font-size-sm);
 }
 
+/* Room for a finger round a small heart, stopping short of the dots' own. */
+.comment__like::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px 0 -12px;
+}
+
+/* As for .modal__menu. */
+.comment__menu {
+  margin-left: -12px;
+}
+
 .modal__composer {
-  padding: var(--space-2) var(--space-4);
-  padding-bottom: max(var(--space-3), var(--safe-bottom));
-  border-top: var(--border);
+  padding: 0 var(--space-4) max(var(--space-4), var(--safe-bottom));
 }
 
 .modal__composer .error {
@@ -697,6 +708,8 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   max-height: 140px;
+  /* Keeps it off the edge when it's scrolled into view. */
+  scroll-margin: var(--space-3);
   overscroll-behavior: none;
   padding: 9px 48px 9px var(--space-4);
   border-radius: 22px;
@@ -768,11 +781,13 @@ onBeforeUnmount(() => {
     max-height: min(780px, 100dvh - 64px);
   }
 
-  .modal.sheet-enter-active {
+  .modal.sheet-enter-active,
+  .modal.sheet-enter-active::backdrop {
     transition-duration: 220ms;
   }
 
-  .modal.sheet-leave-active {
+  .modal.sheet-leave-active,
+  .modal.sheet-leave-active::backdrop {
     transition-duration: 160ms;
   }
 
@@ -784,11 +799,11 @@ onBeforeUnmount(() => {
 
   .modal__panel {
     display: grid;
-    grid-template: "media bar" auto "media body" minmax(0, 1fr) "media composer" auto / minmax(0, 1fr) 380px;
+    grid-template: "media bar" auto "media body" minmax(0, 1fr) / minmax(0, 1fr) 380px;
   }
 
   .modal--single .modal__panel {
-    grid-template: "bar" auto "body" minmax(0, 1fr) "composer" auto / minmax(0, 1fr);
+    grid-template: "bar" auto "body" minmax(0, 1fr) / minmax(0, 1fr);
   }
 
   .modal__bar {
@@ -850,7 +865,6 @@ onBeforeUnmount(() => {
   .modal__media {
     grid-area: media;
     min-height: 0;
-    background: #0b0b0b;
   }
 
   .modal__media :deep(.carousel) {
@@ -862,18 +876,12 @@ onBeforeUnmount(() => {
     max-height: none;
     /* Over the photo's own ratio, which is set inline. */
     aspect-ratio: auto !important;
-    background: none;
   }
 
   .modal__body {
     grid-area: body;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .modal__composer {
-    grid-area: composer;
-    padding: var(--space-3);
   }
 }
 </style>
