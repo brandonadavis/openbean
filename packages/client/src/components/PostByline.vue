@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { day, localDate } from "../format.ts";
+import { fullDay, localDate } from "../format.ts";
 import type { CachedPost } from "../stores/posts.ts";
 import UserAvatar from "./UserAvatar.vue";
 
@@ -18,7 +18,7 @@ const backdated = computed(
     <div class="byline__text">
       <p class="byline__name">{{ post.author.name }}</p>
       <p v-if="backdated || post.is_private" class="muted">
-        <time v-if="backdated" :datetime="post.post_date">{{ day(post.post_date) }}</time>
+        <time v-if="backdated" :datetime="post.post_date">{{ fullDay(post.post_date) }}</time>
         <template v-if="post.is_private">{{ backdated ? " · private" : "Private" }}</template>
       </p>
     </div>
@@ -47,5 +47,10 @@ const backdated = computed(
 
 .byline__name {
   font-weight: 600;
+}
+
+/* A long date and "private" don't fit on one line between a phone sheet's buttons. */
+.byline .muted {
+  white-space: normal;
 }
 </style>
