@@ -4,31 +4,24 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 /**
- * Where the photos live and who vouches for sign-ins. One per deployment: Immich or
- * Google Photos. Nothing outside this directory knows which.
+ * Where the photos live and who vouches for sign-ins. Nothing outside this directory knows
+ * that it's Google Photos.
  */
 export interface Backend {
-  name: "immich" | "google";
   /** Something to say in the log at startup. Throws if the backend can't be reached. */
   check(): Promise<string>;
 
   /** The URL to send the browser to. */
   startLogin(redirectUri: string, state: string, codeChallenge: string): Promise<string>;
-  /** `callbackUrl` is openbean's, with the provider's query. May throw UnknownAccountError. */
-  finishLogin(callbackUrl: string, state: string, codeVerifier: string): Promise<Identity>;
-  /** Called before an invited address signs in. */
-  invite(email: string, name: string): Promise<void>;
-  /** What to store as a member's avatar_url; undefined leaves it as it is. */
-  avatarUrl(identity: Identity, userId: number): Promise<string | null | undefined>;
-  /** For backends whose pictures aren't public URLs, served as /api/users/:id/avatar. */
-  avatar?(externalId: string): Promise<Response>;
+  /** `callbackUrl` is openbean's, with the provider's query. */
+  finishLogin(callbackUrl: string, codeVerifier: string): Promise<Identity>;
 
   /** Stores a file. A file it already has, discarded or not, comes back usable. */
   upload(file: Upload): Promise<{ id: string }>;
   /** Null while the backend is still processing. */
   info(id: string): Promise<MediaInfo | null>;
-  /** Set when the browser can send a file to the storage itself, sparing openbean the bytes. */
-  direct?: {
+  /** For the browser to send a file to the storage itself, sparing openbean the bytes. */
+  direct: {
     /** A one-off URL that takes this file's bytes and answers with a token. */
     start(file: { mime: string; size: number }, origin: string): Promise<string>;
     /** Stores what was sent there, as `upload` would. */
@@ -44,8 +37,8 @@ export interface Backend {
   /** No post uses these any more. Must be recoverable. */
   discard(ids: string[]): Promise<void>;
 
-  /** Set when an admin has to authorise the storage account from the app. */
-  library?: {
+  /** The storage account, which an admin authorises from the app. */
+  library: {
     /** The connected account's email, or null. */
     account(): Promise<string | null>;
     connectUrl(redirectUri: string, state: string, codeChallenge: string): Promise<string>;
@@ -53,15 +46,9 @@ export interface Backend {
   };
 }
 
-export type Identity = { id: string; email: string; name: string; picture?: string | null };
+export type Identity = { id: string; email: string; name: string; picture: string | null };
 export type MediaKind = "preview" | "thumb" | "video";
-export type MediaInfo = {
-  width: number;
-  height: number;
-  duration_ms: number | null;
-  /** Of the original, where the backend says: how posts could be relinked after a rebuild. */
-  checksum: string | null;
-};
+export type MediaInfo = { width: number; height: number };
 export type Upload = {
   body: ReadableStream<Uint8Array>;
   /** Carries the extension that matches `mime`. */
@@ -69,7 +56,6 @@ export type Upload = {
   mime: string;
   /** From Content-Length, when the client sent one. */
   size?: number;
-  modifiedAt: string;
   maxBytes: number;
 };
 
@@ -81,8 +67,6 @@ export class BackendError extends Error {
     this.status = status;
   }
 }
-/** Sign-in by someone the backend has no account for. */
-export class UnknownAccountError extends Error {}
 /** The upload outgrew its limit partway through. */
 export class TooLargeError extends Error {}
 

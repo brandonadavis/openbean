@@ -1,14 +1,11 @@
 # openbean
 
 A private family photo feed: posts with photos and videos, tags for who's in them, a
-calendar, comments and likes, and a page of what everyone has been up to. A backend does the heavy lifting — it stores every photo and
+calendar, comments and likes, and a page of what everyone has been up to. [Google Photos](./docs/google-photos.md) does the heavy lifting — it stores every photo and
 video, makes the thumbnails, converts the video and vouches for sign-ins. openbean keeps the
-posts in SQLite and is the only thing family members ever see. Pick one backend:
+posts in SQLite and is the only thing family members ever see.
 
-- [Immich](./docs/immich.md) v4, self-hosted.
-- [Google Photos](./docs/google-photos.md), with nothing else to run.
-
-- **Posting** goes straight through openbean into one account.
+- **Posting** goes into one Google account.
 - **Media** is only served to people who can see the post it's in.
 - **Accounts** are Google sign-ins. Only an invite makes someone a member.
 
@@ -17,7 +14,7 @@ posts in SQLite and is the only thing family members ever see. Pick one backend:
 | Package           | What it is                                                                    |
 | ----------------- | ----------------------------------------------------------------------------- |
 | `packages/shared` | Row/response types used by both sides.                                        |
-| `packages/server` | Hono API on node + SQLite. `src/backends/` holds everything backend-specific. |
+| `packages/server` | Hono API on node + SQLite. `src/backends/` holds everything about Google. |
 | `packages/client` | Vue 3 SPA + PWA. Builds into `packages/server/public`.                        |
 
 ## Running it
@@ -37,10 +34,8 @@ yarn typecheck
 yarn validate            # biome, with fixes
 ```
 
-No backend to hand? `node packages/server/test/fake-immich.ts` stands in for one on :2283
-and signs you in without Google. In `.env`, set `IMMICH_URL=http://localhost:2283`, `IMMICH_API_KEY=api-key`
- and `BOOTSTRAP_ADMIN_EMAIL=admin@example.com`. It keeps
-everything in memory, so delete `packages/server/data` when you restart it.
+No Google client to hand? `yarn dev:fake` runs the API with a stand-in for Google in place of
+`yarn dev:server`. It needs no `.env`, signs you in as an admin, and keeps everything in memory.
 
 ## Shipping it
 

@@ -1,23 +1,17 @@
 # Deploying
 
-openbean is one container behind a reverse proxy. First pick where photos are stored, and
-follow that guide:
+openbean is one container behind a reverse proxy, with photos stored in a Google account.
+Follow [the Google Photos guide](./docs/google-photos.md) to set it up; this page is about
+running it.
 
-| | [Immich](./docs/immich.md) | [Google Photos](./docs/google-photos.md) |
-| --- | --- | --- |
-| Runs on your server | openbean and Immich | openbean only |
-| Deleting a post | Photos go to Immich's trash | Photos are collected in an album for you to delete |
-| Space used | Your disk | The Google account's storage |
-
-The choice is fixed once there are posts: photo ids from one mean nothing to the other, and
-openbean refuses to start if you switch.
-
-## Settings every install needs
+## Settings
 
 | Variable | |
 | --- | --- |
 | `APP_ORIGIN` | Where browsers reach openbean, such as `https://beans.example.com` |
-| `BOOTSTRAP_ADMIN_EMAIL` | Your Google address. It becomes the first admin |
+| `BOOTSTRAP_ADMIN_EMAIL` | Your Google address. It becomes the first admin, and means nothing once anyone has signed in |
+| `JWT_SECRET` | Signs sessions: whoever has it can sign in as anyone. Make one with `openssl rand -base64 32`. Changing it signs everyone out |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From [the guide](./docs/google-photos.md) |
 
 `/data` holds the SQLite database, and has to be writable by the container's `user:`.
 [`.env.example`](./packages/server/.env.example) lists the optional settings.
@@ -41,6 +35,7 @@ Sign in as `BOOTSTRAP_ADMIN_EMAIL`. In **Settings** (your picture on the Activit
 invite the family. Each invite is for one Google address, works once, and lasts a week.
 
 To shut someone out, set them to *Disabled* in openbean's settings. That takes effect at once.
+Logging out ends a person's sessions on all their devices.
 
 ## Upgrades
 
@@ -49,6 +44,7 @@ openbean applies its own migrations when it starts.
 ## Backups
 
 - openbean: `sqlite3 openbean.db ".backup openbean-backup.db"`. Don't copy the file while it's
-  running; recent writes may still be in the `-wal` file beside it. With Google Photos this
-  file also holds the token for the photo account, so keep copies private.
-- Photos: see the guide for your backend.
+  running; recent writes may still be in the `-wal` file beside it. It
+  also holds the token for the photo account, so keep copies private (`umask 077` first) and
+  store `JWT_SECRET` somewhere else.
+- Photos: see [the guide](./docs/google-photos.md#limits).

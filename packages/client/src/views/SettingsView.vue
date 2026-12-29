@@ -13,8 +13,8 @@ import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 
 const router = useRouter();
 
-/** Set when storage is Google Photos, which an admin connects from here. */
-const library = ref<{ backend: string; account: string | null }>();
+/** The Google Photos account that holds everything, which an admin connects from here. */
+const library = ref<{ account: string | null }>();
 // Connecting is a round trip through Google, which reports failure in the URL.
 const connectError = String(useRoute().query.error ?? "");
 
@@ -147,7 +147,7 @@ const signOut = async () => {
     </section>
 
     <template v-if="isAdmin">
-      <section v-if="library?.backend === 'google'" class="settings__section">
+      <section v-if="library" class="settings__section">
         <h2>Google Photos</h2>
         <p v-if="connectError" class="error" role="alert">Couldn't connect: {{ connectError }}</p>
         <p class="muted settings__hint">
@@ -263,6 +263,7 @@ const signOut = async () => {
     <section class="settings__section">
       <h2 class="visually-hidden">Log out</h2>
       <button class="button" type="button" @click="signOut">Log out</button>
+      <p class="muted settings__hint">Logs you out on all your devices.</p>
     </section>
   </main>
 </template>

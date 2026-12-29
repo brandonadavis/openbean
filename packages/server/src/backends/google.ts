@@ -298,8 +298,6 @@ export function google(config: GoogleConfig): Backend {
   }
 
   return {
-    avatarUrl: async (identity) => identity.picture,
-
     async check() {
       const email = await get("google_account");
       if (!email) return "Google Photos: not connected yet. Sign in as an admin, open Settings.";
@@ -372,7 +370,7 @@ export function google(config: GoogleConfig): Backend {
       return res;
     },
 
-    async finishLogin(callbackUrl, _state, verifier) {
+    async finishLogin(callbackUrl, verifier) {
       return (await redeem(callbackUrl, verifier)).identity;
     },
 
@@ -382,12 +380,8 @@ export function google(config: GoogleConfig): Backend {
       const width = Number(meta.width);
       const height = Number(meta.height);
       if (!width || !height) return null;
-      // Google reports neither a video's length nor a checksum.
-      return { checksum: null, duration_ms: null, height, width };
+      return { height, width };
     },
-
-    // Google needs no account made for it; openbean's invite is the whole gate.
-    async invite() {},
 
     library: {
       account: async () => (await get("google_account")) ?? null,
@@ -423,8 +417,6 @@ export function google(config: GoogleConfig): Backend {
           scope: ["openid", "email", ...SCOPES].join(" "),
         }),
     },
-
-    name: "google",
 
     startLogin: async (redirectUri, state, challenge) =>
       authorizeUrl(redirectUri, state, challenge, {

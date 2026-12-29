@@ -2,7 +2,7 @@ import { computed, watch } from "vue";
 import { type CachedPost, refreshMedia } from "../stores/posts.ts";
 
 /**
- * Immich takes a few seconds over a photo and minutes over a long video, so a post that
+ * Google can take minutes over a long video, so a post that
  * has just gone up fills itself in. Gives up after a couple of minutes on screen; the
  * next visit to the feed picks it up from there.
  */

@@ -1,7 +1,7 @@
 /**
  * What the editor shows for a picked photo. Never the file itself: an <img> pointed at a
  * 12MP original costs ~50MB of decoded bitmap to fill a phone screen, and twenty of them
- * is what makes iOS drop the tab. The file is uploaded untouched; Immich makes the
+ * is what makes iOS drop the tab. The file is uploaded untouched; Google makes the
  * renditions everyone else sees.
  */
 const PREVIEW_WIDTH = 1200;

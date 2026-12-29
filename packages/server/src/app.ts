@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { session } from "./auth.ts";
+import { limitBody, sameOrigin } from "./guards.ts";
 import { activityRoutes } from "./routes/activity.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { commentRoutes } from "./routes/comments.ts";
@@ -17,13 +18,13 @@ import type { AppEnv } from "./types.ts";
  */
 export const app = new Hono<AppEnv>();
 
-/** For the container's health check. About openbean only — Immich being down isn't fatal. */
+/** For the container's health check. About openbean only — Google being down isn't fatal. */
 app.get("/healthz", async (c) => {
   await c.env.db.first("SELECT 1");
   return c.text("ok");
 });
 
-app.use("/api/*", session);
+app.use("/api/*", sameOrigin, session, limitBody);
 
 authRoutes(app);
 inviteRoutes(app);

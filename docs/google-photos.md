@@ -1,4 +1,4 @@
-# Google Photos backend
+# Google Photos
 
 Photos and videos are stored in a Google account you choose, and Google signs people in.
 You need two values from Google. See [DEPLOY.md](../DEPLOY.md) for what every install needs.
@@ -18,11 +18,12 @@ In a [Google Cloud](https://console.cloud.google.com) project:
 
 ## 2. openbean
 
-Start from [`deploy/openbean-google.yml`](../deploy/openbean-google.yml) and set:
+Start from [`deploy/openbean.yml`](../deploy/openbean.yml) and set:
 
 ```
 APP_ORIGIN=https://beans.example.com
 BOOTSTRAP_ADMIN_EMAIL=you@gmail.com
+JWT_SECRET=...            # from `openssl rand -base64 32`
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 ```

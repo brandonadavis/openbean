@@ -8,6 +8,7 @@
   "scripts": {
     "build": "yarn workspace @openbean/client build",
     "dev": "yarn workspace @openbean/client dev",
+    "dev:fake": "yarn workspace @openbean/server dev:fake",
     "dev:server": "yarn workspace @openbean/server dev",
     "start": "yarn workspace @openbean/server start",
     "test": "yarn workspaces foreach -A --include \"@openbean/*\" run test",

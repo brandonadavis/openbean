@@ -4,15 +4,19 @@ import type { AddressInfo } from "node:net";
 
 /**
  * The slice of Google that openbean talks to: the token endpoint, the Library API, and
- * baseUrls. A sign-in `code` is the email signing in.
+ * baseUrls. A sign-in `code` is the email signing in: `opts.email`, for a browser.
  */
-export function fakeGoogle() {
+export function fakeGoogle(opts: { email?: string } = {}) {
   const fake = {
+    /** Uploads whose connection died before the body finished. */
+    aborted: 0,
     /** albumId -> media item ids */
     albums: new Map<string, Set<string>>(),
     /** When whatever is uploaded next was taken; undefined leaves it out of the answer. */
     created: "2026-05-01T12:00:00Z" as string | undefined,
-    items: new Map<string, { bytes: Buffer; created?: string; video: boolean }>(),
+    /** Makes every call answer 500. */
+    down: false,
+    items: new Map<string, { bytes: Buffer; created?: string; name: string; video: boolean }>(),
     /** Scopes left unticked on the consent screen. */
     partialConsent: false,
     processing: false,
@@ -27,6 +31,7 @@ export function fakeGoogle() {
     try {
       for await (const chunk of req) chunks.push(chunk as Buffer);
     } catch {
+      fake.aborted += 1;
       return;
     }
     const raw = Buffer.concat(chunks);
@@ -35,6 +40,13 @@ export function fakeGoogle() {
       res.end(JSON.stringify(body));
     };
 
+    if (fake.down) return send(500, {});
+    if (at.pathname === "/auth") {
+      const back = new URL(at.searchParams.get("redirect_uri") ?? "");
+      back.searchParams.set("code", opts.email ?? "");
+      back.searchParams.set("state", at.searchParams.get("state") ?? "");
+      return res.writeHead(302, { Location: back.href }).end();
+    }
     if (at.pathname === "/token") {
       const form = new URLSearchParams(raw.toString());
       if (form.get("grant_type") === "refresh_token") {
@@ -58,11 +70,17 @@ export function fakeGoogle() {
     if (media) {
       const item = fake.items.get(media[1]);
       if (!item) return send(404, {});
-      const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
-      res.writeHead(range ? 206 : 200, { "Content-Type": "image/jpeg", "X-Suffix": media[2] });
-      return res.end(
-        range ? item.bytes.subarray(Number(range[1]), Number(range[2]) + 1) : item.bytes,
-      );
+      const etag = `"${media[1]}-${media[2]}"`;
+      if (req.headers["if-none-match"] === etag) return res.writeHead(304, { ETag: etag }).end();
+      const headers = { "Content-Type": "image/jpeg", ETag: etag, "X-Suffix": media[2] };
+      const size = item.bytes.length;
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+      if (!range) return res.writeHead(200, headers).end(item.bytes);
+      const from = Number(range[1]);
+      if (from >= size) return res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+      const to = Math.min(range[2] ? Number(range[2]) : size, size - 1);
+      res.writeHead(206, { ...headers, "Content-Range": `bytes ${from}-${to}/${size}` });
+      return res.end(item.bytes.subarray(from, to + 1));
     }
 
     // A resumable session takes no token: its URL is the permission.
@@ -88,7 +106,7 @@ export function fakeGoogle() {
     }
     const body = raw.length ? JSON.parse(raw.toString()) : {};
     if (at.pathname === "/mediaItems:batchCreate") {
-      const { uploadToken } = body.newMediaItems[0].simpleMediaItem;
+      const { fileName, uploadToken } = body.newMediaItems[0].simpleMediaItem;
       const upload = uploads.get(uploadToken);
       if (!upload) return send(400, {});
       // Identical bytes are the same media item.
@@ -97,6 +115,7 @@ export function fakeGoogle() {
       fake.items.set(id, {
         bytes: upload.bytes,
         created,
+        name: fileName,
         video: upload.mime.startsWith("video/"),
       });
       return send(200, {

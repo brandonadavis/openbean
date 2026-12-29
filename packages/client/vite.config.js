@@ -49,7 +49,8 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      "/api": "http://localhost:8787",
+      // The API only takes writes from APP_ORIGIN, which is where it runs itself.
+      "/api": { headers: { origin: "http://localhost:8787" }, target: "http://localhost:8787" },
     },
   },
 });

@@ -8,7 +8,7 @@ import AppIcon from "./AppIcon.vue";
 export type CarouselImage = {
   id: number | string;
   type?: "image" | "video";
-  /** False while Immich is still making the renditions. */
+  /** False while Google is still processing it. */
   ready?: boolean;
   /** ~360px, painted under the photo as a placeholder until the full one arrives. */
   thumb_url?: string | null;

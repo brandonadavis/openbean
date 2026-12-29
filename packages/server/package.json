@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
+    "dev:fake": "node --watch test/dev.ts",
     "start": "node --env-file-if-exists=.env src/server.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
