@@ -16,6 +16,8 @@
   --color-bg-translucent: rgb(255 255 255 / 0.76);
   --color-like: #e0245e;
   --color-danger: #c9251d;
+  /* Behind white text, so the same in the dark. */
+  --color-delete: #d92d25;
 
   --space-1: 4px;
   --space-2: 8px;

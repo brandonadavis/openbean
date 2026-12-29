@@ -29,6 +29,7 @@ import PhotoCarousel from "./PhotoCarousel.vue";
 import PostByline from "./PostByline.vue";
 import PostCaption from "./PostCaption.vue";
 import PostEditor from "./PostEditor.vue";
+import SwipeToDelete from "./SwipeToDelete.vue";
 import UserAvatar from "./UserAvatar.vue";
 
 /**
@@ -174,13 +175,32 @@ async function remove() {
   }
 }
 
-async function removeComment(comment: CommentView) {
-  if (!post.value || !window.confirm("Delete this comment?")) return;
+async function removeComment(target: CachedPost, comment: CommentView) {
+  error.value = "";
   try {
-    await deleteComment(post.value, comment);
+    await deleteComment(target, comment);
+    return true;
   } catch (err) {
-    error.value = (err as Error).message;
+    if (target.id === props.postId) error.value = (err as Error).message;
+    return false;
   }
+}
+
+/** Closes the gap a deleted comment leaves, its share of the spacing included. */
+async function collapse(el: Element, done: () => void) {
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const gap = getComputedStyle(el.parentElement as Element).rowGap;
+    await Promise.allSettled([
+      el.animate(
+        [
+          { height: `${(el as HTMLElement).offsetHeight}px`, overflow: "clip" },
+          { height: 0, marginBottom: `-${gap}`, opacity: 0, overflow: "clip" },
+        ],
+        { duration: 260, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" },
+      ).finished,
+    ]);
+  }
+  done();
 }
 
 /**
@@ -340,43 +360,49 @@ onBeforeUnmount(() => {
               <p v-if="!commentsLoaded && loading" class="status modal__loading">
                 Loading comments…
               </p>
-              <p v-else-if="post.comments?.length === 0" class="status">
+              <TransitionGroup :css="false" @leave="collapse">
+                <SwipeToDelete
+                  v-for="comment in post.comments"
+                  :key="comment.id"
+                  v-slot="{ ask }"
+                  :enabled="canEdit(comment)"
+                  question="Delete this comment?"
+                  :remove="() => removeComment(post as CachedPost, comment)"
+                >
+                  <article class="comment">
+                    <UserAvatar :name="comment.author.name" :url="comment.author.avatar_url" :size="32" />
+                    <div class="comment__main">
+                      <div class="comment__bubble">
+                        <strong>{{ comment.author.name }}</strong>
+                        <p class="selectable">{{ comment.body }}</p>
+                      </div>
+                      <div class="comment__meta muted">
+                        <time :datetime="comment.created_at">{{ ago(comment.created_at) }}</time>
+                        <LikeButton
+                          class="comment__like"
+                          :liked="comment.liked_by_me"
+                          :count="comment.like_count"
+                          noun="comment"
+                          :size="16"
+                          @toggle="toggleCommentLike(comment).catch(() => {})"
+                        />
+                        <button
+                          v-if="canEdit(comment)"
+                          class="icon-button comment__delete"
+                          type="button"
+                          aria-label="Delete comment"
+                          @click="ask"
+                        >
+                          <AppIcon name="trash" :size="16" />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                </SwipeToDelete>
+              </TransitionGroup>
+              <p v-if="post.comments?.length === 0" class="status">
                 No comments yet
               </p>
-              <article v-for="comment in post.comments" :key="comment.id" class="comment">
-                <UserAvatar :name="comment.author.name" :url="comment.author.avatar_url" :size="32" />
-                <div class="comment__main">
-                  <div class="comment__bubble">
-                    <strong>{{ comment.author.name }}</strong>
-                    <p class="selectable">{{ comment.body }}</p>
-                  </div>
-                  <div class="comment__meta muted">
-                    <time :datetime="comment.created_at">{{ ago(comment.created_at) }}</time>
-                    <LikeButton
-                      class="comment__like"
-                      :liked="comment.liked_by_me"
-                      :count="comment.like_count"
-                      noun="comment"
-                      :size="16"
-                      @toggle="toggleCommentLike(comment).catch(() => {})"
-                    />
-                    <OverflowMenu
-                      v-if="canEdit(comment)"
-                      class="comment__menu"
-                      label="Comment options"
-                      :size="18"
-                    >
-                      <button
-                        class="menu-item menu-item--danger"
-                        type="button"
-                        @click="removeComment(comment)"
-                      >
-                        <AppIcon name="trash" :size="18" /> Delete
-                      </button>
-                    </OverflowMenu>
-                  </div>
-                </div>
-              </article>
             </section>
 
             <form class="modal__composer" @submit.prevent="send">
@@ -624,8 +650,10 @@ onBeforeUnmount(() => {
   margin-left: -10px;
 }
 
+/* Not a grid, whose rows can't shrink away along with the gap: see collapse(). */
 .modal__comments {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
 }
@@ -683,16 +711,40 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-sm);
 }
 
-/* Room for a finger round a small heart, stopping short of the dots' own. */
+/* Room for a finger round a small heart, stopping short of the bin's own. */
 .comment__like::after {
   content: "";
   position: absolute;
   inset: 0 -4px 0 -12px;
 }
 
-/* As for .modal__menu. */
-.comment__menu {
-  margin-left: -12px;
+/* Touch screens swipe instead, so there it's only for screen readers. */
+.comment__delete {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .comment__delete {
+    position: static;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    margin-left: -12px;
+    clip-path: none;
+    opacity: 0;
+  }
+
+  .comment:hover .comment__delete,
+  .comment__delete:focus-visible {
+    opacity: 1;
+  }
+
+  .comment__delete:hover {
+    color: var(--color-danger);
+  }
 }
 
 .modal__composer {
