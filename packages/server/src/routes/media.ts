@@ -104,7 +104,7 @@ function failed(c: Context, err: unknown) {
   return c.json({ error: `Could not store the file${reason}` }, 502);
 }
 
-const isOrder = (n: number) => Number.isSafeInteger(n) && n >= 0;
+const isOrder = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >= 0;
 
 export function mediaRoutes(app: Hono<AppEnv>) {
   /**
@@ -148,7 +148,7 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
   /** Where the browser can send a file itself. A null `url` means send it to openbean. */
   app.post("/api/posts/:id/media/direct", async (c) => {
-    const { name, type, size } = await c.req.json();
+    const { name, type, size } = await c.req.json<Record<string, unknown>>();
     const ok = await admit(c, String(name ?? ""), String(type ?? ""), Number(size));
     if (ok instanceof Response) return ok;
     const { direct } = c.env.backend;
@@ -164,7 +164,7 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
   /** The browser has sent the file; `token` is what the storage gave it back. */
   app.post("/api/posts/:id/media/direct/finish", async (c) => {
-    const { name, type, token, order } = await c.req.json();
+    const { name, type, token, order } = await c.req.json<Record<string, unknown>>();
     if (!isOrder(order)) return c.json({ error: "Invalid order" }, 400);
     const ok = await admit(c, String(name ?? ""), String(type ?? ""));
     if (ok instanceof Response) return ok;
