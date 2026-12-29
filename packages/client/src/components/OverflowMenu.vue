@@ -15,7 +15,10 @@ const panel = ref<HTMLElement | null>(null);
 const open = ref(false);
 const place = ref({ left: "0px", top: "0px" });
 
-/** Under the button and level with its right edge, or above it, and always on screen. */
+/**
+ * In the middle of the screen on a phone. Elsewhere under the button and level with its right
+ * edge, or above it, and always on screen.
+ */
 function position() {
   if (!trigger.value || !panel.value) return;
   const button = trigger.value.getBoundingClientRect();
@@ -23,6 +26,14 @@ function position() {
   const { offsetHeight: height, offsetWidth: width } = panel.value;
   // The part of the page in view, which the keyboard and pinch-zoom both shrink.
   const view = window.visualViewport;
+  // The styles below decide which. Absolute is measured from the page, not the screen.
+  if (view && getComputedStyle(panel.value).position === "absolute") {
+    place.value = {
+      left: `${view.pageLeft + (view.width - width) / 2}px`,
+      top: `${view.pageTop + (view.height - height) / 2}px`,
+    };
+    return;
+  }
   const x = view?.offsetLeft ?? 0;
   const y = view?.offsetTop ?? 0;
   const right = x + (view?.width ?? window.innerWidth) - MARGIN;
@@ -109,6 +120,21 @@ onBeforeUnmount(close);
   font-size: var(--font-size);
   box-shadow: var(--shadow);
   animation: menu-in 140ms ease-out;
+}
+
+/* Every popover gets a fixed, full-screen backdrop, see-through or not, and iOS colours in
+   the strip beside the Dynamic Island for one. See PageDimmer. */
+.menu__panel::backdrop {
+  display: none;
+}
+
+/* Absolute, not fixed, for the same reason. Only in the top layer, where that's measured from
+   the page rather than from whatever the menu is inside of. */
+@media (max-width: 959px) {
+  .menu__panel:popover-open {
+    position: absolute;
+    width: 80%;
+  }
 }
 
 @keyframes menu-in {
