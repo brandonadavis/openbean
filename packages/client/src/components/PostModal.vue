@@ -416,8 +416,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .modal {
-  /* Clears the notch, and leaves a strip of the feed showing above the sheet. */
-  --sheet-top: calc(var(--safe-top) + var(--space-4));
+  /* Leaves a strip of the feed showing above the sheet, and clears the blur iOS lays over
+     the top of the page: 96px from the top of the screen, of which the Dynamic Island's
+     inset is about 59. */
+  --sheet-top: calc(var(--safe-top) + var(--space-6));
 
   width: min(100%, var(--content-width));
   max-width: none;
