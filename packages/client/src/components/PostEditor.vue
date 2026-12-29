@@ -218,16 +218,18 @@ onBeforeUnmount(() => {
 
       <fieldset v-if="people.length" class="compose__people">
         <legend class="muted">Who's in this?</legend>
-        <button
-          v-for="person in people"
-          :key="person.id"
-          class="button chip"
-          type="button"
-          :aria-pressed="tagged.includes(person.id)"
-          @click="toggleTag(person.id)"
-        >
-          {{ person.name }}
-        </button>
+        <div class="compose__chips">
+          <button
+            v-for="person in people"
+            :key="person.id"
+            class="button chip"
+            type="button"
+            :aria-pressed="tagged.includes(person.id)"
+            @click="toggleTag(person.id)"
+          >
+            {{ person.name }}
+          </button>
+        </div>
       </fieldset>
 
       <label class="field">
@@ -329,12 +331,17 @@ onBeforeUnmount(() => {
 }
 
 .compose__people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* Not on the fieldset itself: iOS Safari can add the legend's height to the row, which
+   stretches the chips until something makes it lay them out again. */
+.compose__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .compose__people legend {
