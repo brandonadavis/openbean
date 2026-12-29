@@ -1,7 +1,7 @@
 # openbean
 
 A private family photo feed: posts with photos and videos, tags for who's in them, a
-calendar, comments and likes. A backend does the heavy lifting — it stores every photo and
+calendar, comments and likes, and a page of what everyone has been up to. A backend does the heavy lifting — it stores every photo and
 video, makes the thumbnails, converts the video and vouches for sign-ins. openbean keeps the
 posts in SQLite and is the only thing family members ever see. Pick one backend:
 

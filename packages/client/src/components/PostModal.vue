@@ -32,9 +32,8 @@ import PostEditor from "./PostEditor.vue";
 import UserAvatar from "./UserAvatar.vue";
 
 /**
- * A sheet on a phone, a two-pane dialog on a desktop. The list that opens it wraps it in
- * <Transition name="sheet"> with a PageDimmer beside it, and it stays up while `postId`
- * steps from post to post.
+ * A sheet on a phone, a two-pane dialog on a desktop. PostSheet brings it in and out,
+ * and it stays up while `postId` steps from post to post.
  */
 const props = defineProps<{ postId: number }>();
 const emit = defineEmits<{ close: [] }>();

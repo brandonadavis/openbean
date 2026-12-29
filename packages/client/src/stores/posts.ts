@@ -12,7 +12,7 @@ export type CachedPost = PostView & Partial<PostDetail>;
  */
 const cache = reactive(new Map<number, CachedPost>());
 
-function cachePost(post: PostView | PostDetail): CachedPost {
+export function cachePost(post: PostView | PostDetail): CachedPost {
   const existing = cache.get(post.id);
   if (!existing) {
     cache.set(post.id, post as CachedPost);
