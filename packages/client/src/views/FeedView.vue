@@ -22,7 +22,7 @@ const posts = computed(() =>
 const person = computed(() => Number(route.query.person) || null);
 const personName = computed(() => people.value.find((p) => p.id === person.value)?.name);
 
-useInfiniteScroll(sentinel, loadMore);
+useInfiniteScroll(sentinel, loadMore, () => feed.ids);
 // Every arrival re-reads the feed, including the first — cached rows stay up meanwhile.
 watch(
   // Leaving for another page changes the query too; that isn't a change of filter.

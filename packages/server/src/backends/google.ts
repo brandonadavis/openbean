@@ -35,7 +35,7 @@ export type GoogleConfig = {
   clientId: string;
   clientSecret: string;
   db: Db;
-  /** Uploads go in this album, and "<name> – deleted" collects what no post uses. */
+  /** Uploads go in "<name> <year taken>", and "<name> – deleted" collects what no post uses. */
   albumName?: string;
   /** For tests. */
   endpoints?: typeof GOOGLE;
@@ -43,7 +43,13 @@ export type GoogleConfig = {
 
 type Item = {
   baseUrl?: string;
-  mediaMetadata: { width?: string; height?: string; video?: { status?: string } };
+  mediaMetadata: {
+    /** When it was taken, as Google Photos shows it. */
+    creationTime?: string;
+    width?: string;
+    height?: string;
+    video?: { status?: string };
+  };
 };
 type Tokens = {
   access_token: string;
@@ -187,13 +193,34 @@ export function google(config: GoogleConfig): Backend {
     return baseUrl;
   }
 
+  /** The album for the year an item was taken, or this year if Google doesn't say. */
+  async function yearAlbum(id: string, created?: string) {
+    const taken = created ?? (await item(id).catch(() => null))?.mediaMetadata.creationTime;
+    const year = /^\d{4}/.exec(taken ?? "")?.[0] ?? new Date().getUTCFullYear();
+    return `${albumName} ${year}`;
+  }
+
+  /** The items by the album each was put in. */
+  async function byAlbum(ids: string[]) {
+    const albums = new Map<string, string[]>();
+    for (const id of ids) {
+      const row = await db.first<{ album: string }>(
+        "SELECT album FROM google_albums WHERE asset_id = ?",
+        id,
+      );
+      const title = row?.album ?? albumName;
+      albums.set(title, [...(albums.get(title) ?? []), id]);
+    }
+    return albums;
+  }
+
   /** Turns uploaded bytes into a photo in the library. */
   function create(uploadToken: string, filename: string) {
     return serial(async () => {
       const { newMediaItemResults } = await api<{
         newMediaItemResults: {
           status?: { code?: number; message?: string };
-          mediaItem?: { id: string };
+          mediaItem?: { id: string; mediaMetadata?: Item["mediaMetadata"] };
         }[];
       }>("/mediaItems:batchCreate", {
         newMediaItems: [{ simpleMediaItem: { fileName: filename, uploadToken } }],
@@ -210,8 +237,14 @@ export function google(config: GoogleConfig): Backend {
         await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
       }
       // The photo is stored either way, so don't fail the post over its album.
-      await addToAlbum(albumName, [id]).catch((err) =>
-        console.warn(`Could not add ${id} to "${albumName}":`, err.message),
+      const title = await yearAlbum(id, result.mediaItem?.mediaMetadata?.creationTime);
+      await db.run(
+        "INSERT OR REPLACE INTO google_albums (asset_id, album) VALUES (?, ?)",
+        id,
+        title,
+      );
+      await addToAlbum(title, [id]).catch((err) =>
+        console.warn(`Could not add ${id} to "${title}":`, err.message),
       );
       return { id };
     });
@@ -310,7 +343,7 @@ export function google(config: GoogleConfig): Backend {
         for (let i = 0; i < ids.length; i += 50) {
           const batch = ids.slice(i, i + 50);
           await addToAlbum(deletedAlbum, batch);
-          await removeFromAlbum(albumName, batch);
+          for (const [title, group] of await byAlbum(batch)) await removeFromAlbum(title, group);
         }
       });
     },
@@ -373,6 +406,7 @@ export function google(config: GoogleConfig): Backend {
           }
           await db.run("DELETE FROM settings WHERE key LIKE 'google_album:%'");
           await db.run("DELETE FROM discarded");
+          await db.run("DELETE FROM google_albums");
         }
         await set("google_refresh_token", t.refresh_token);
         await set("google_account_id", identity.id);

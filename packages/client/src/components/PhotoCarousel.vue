@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { SHEET_MS } from "../composables/open-post.ts";
 import { useVisible } from "../composables/viewport.ts";
 import AppIcon from "./AppIcon.vue";
@@ -170,6 +170,11 @@ function onScroll() {
   index.value = to;
   interacted.value = true;
 }
+
+// A card that was emptied while out of sight comes back on the photo it was left on.
+onMounted(() => {
+  if (track.value && index.value) track.value.scrollLeft = index.value * track.value.clientWidth;
+});
 
 // Scroll only when something other than the scroll handler moved the index,
 // otherwise the two fight each other mid-gesture.

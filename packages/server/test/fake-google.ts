@@ -10,7 +10,9 @@ export function fakeGoogle() {
   const fake = {
     /** albumId -> media item ids */
     albums: new Map<string, Set<string>>(),
-    items: new Map<string, { bytes: Buffer; video: boolean }>(),
+    /** When whatever is uploaded next was taken; undefined leaves it out of the answer. */
+    created: "2026-05-01T12:00:00Z" as string | undefined,
+    items: new Map<string, { bytes: Buffer; created?: string; video: boolean }>(),
     /** Scopes left unticked on the consent screen. */
     partialConsent: false,
     processing: false,
@@ -91,8 +93,15 @@ export function fakeGoogle() {
       if (!upload) return send(400, {});
       // Identical bytes are the same media item.
       const id = `AB-${createHash("sha1").update(upload.bytes).digest("hex")}`;
-      fake.items.set(id, { bytes: upload.bytes, video: upload.mime.startsWith("video/") });
-      return send(200, { newMediaItemResults: [{ mediaItem: { id } }] });
+      const { created } = fake;
+      fake.items.set(id, {
+        bytes: upload.bytes,
+        created,
+        video: upload.mime.startsWith("video/"),
+      });
+      return send(200, {
+        newMediaItemResults: [{ mediaItem: { id, mediaMetadata: { creationTime: created } } }],
+      });
     }
     if (at.pathname === "/albums") {
       if (req.method === "GET") {
@@ -121,6 +130,7 @@ export function fakeGoogle() {
     return send(200, {
       baseUrl: `${url}/media/${id}`,
       mediaMetadata: {
+        creationTime: item.created,
         height: "720",
         width: "1280",
         ...(item.video && { video: { status: fake.processing ? "PROCESSING" : "READY" } }),

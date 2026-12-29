@@ -50,6 +50,9 @@ async function through(path: string, email: string, cookie = "") {
   return { cookie: session?.split(";")[0] ?? "", location: end.headers.get("location"), to };
 }
 
+const inAlbum = (title: string) =>
+  [...state.albums].flatMap(([id, ids]) => (state.titles.get(id) === title ? [...ids] : []));
+
 test("sign in, connect, post, delete and repost", async () => {
   const stranger = await through("/api/auth/google/login", "who@example.com");
   assert.equal(stranger.location, "/?error=invite_required");
@@ -124,13 +127,11 @@ test("sign in, connect, post, delete and repost", async () => {
   const remove = () =>
     call(`/api/posts/${post.id}/media/${photo.id}`, cookie, { method: "DELETE" });
   await remove();
-  const inAlbum = (title: string) =>
-    [...state.albums].flatMap(([id, ids]) => (state.titles.get(id) === title ? [...ids] : []));
   const deleted = () => inAlbum("openbean – deleted");
-  assert.equal(inAlbum("openbean").length, 1);
+  assert.equal(inAlbum("openbean 2026").length, 1);
   assert.equal(deleted().length, 1);
   await upload("a.jpg", "image/jpeg");
-  assert.equal(inAlbum("openbean").length, 2);
+  assert.equal(inAlbum("openbean 2026").length, 2);
   assert.equal(deleted().length, 0);
 
   // Deleting the album while clearing out is fine: another is made.
@@ -149,13 +150,50 @@ test("sign in, connect, post, delete and repost", async () => {
     });
     assert.equal(res.status, 201);
   }
-  assert.equal(inAlbum("openbean").length, 2);
+  assert.equal(inAlbum("openbean 2026").length, 2);
 
   // One photo already taken out by hand doesn't keep the other in.
   for (const [id, ids] of state.albums) {
-    if (state.titles.get(id) === "openbean") ids.delete([...ids][0]);
+    if (state.titles.get(id) === "openbean 2026") ids.delete([...ids][0]);
   }
   await call(`/api/posts/${again.id}`, cookie, { method: "DELETE" });
-  assert.equal(inAlbum("openbean").length, 0);
+  assert.equal(inAlbum("openbean 2026").length, 0);
   assert.equal(deleted().length, 4);
+});
+
+test("each photo goes in the album for the year it was taken", async () => {
+  const { cookie } = await through("/api/auth/google/login", "boss@example.com");
+  // Posted in one year, taken in others.
+  const post = await json(
+    await call("/api/posts", cookie, { body: '{"post_date":"2026-01-02"}', method: "POST" }),
+  );
+  const upload = async (name: string, created: string | undefined) => {
+    state.created = created;
+    const res = await call(`/api/posts/${post.id}/media`, cookie, {
+      body: name,
+      headers: { "content-type": "image/jpeg", "x-filename": name },
+      method: "POST",
+    });
+    assert.equal(res.status, 201);
+  };
+  state.albums.clear();
+  await env.db.run("DELETE FROM settings WHERE key LIKE 'google_album:%'");
+  await upload("old.jpg", "2019-07-04T10:00:00Z");
+  await upload("older.jpg", "2018-07-04T10:00:00Z");
+  await upload("undated.jpg", undefined);
+  assert.equal(inAlbum("openbean 2019").length, 1);
+  assert.equal(inAlbum("openbean 2018").length, 1);
+  assert.equal(inAlbum(`openbean ${new Date().getUTCFullYear()}`).length, 1);
+  assert.equal(inAlbum("openbean").length, 0);
+
+  // One from before there was an album a year is still in the single one.
+  const [legacy] = inAlbum("openbean 2018");
+  await env.db.run("DELETE FROM google_albums WHERE asset_id = ?", legacy);
+  state.albums.set("single", new Set([legacy]));
+  state.titles.set("single", "openbean");
+
+  await call(`/api/posts/${post.id}`, cookie, { method: "DELETE" });
+  assert.equal(inAlbum("openbean").length, 0);
+  assert.equal(inAlbum("openbean 2019").length, 0);
+  assert.equal(inAlbum("openbean – deleted").length, 3);
 });
