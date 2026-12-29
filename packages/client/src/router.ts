@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { currentUser, sessionReady } from "./stores/session.ts";
+import ActivityView from "./views/ActivityView.vue";
 import CalendarView from "./views/CalendarView.vue";
 import FeedView from "./views/FeedView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -25,6 +26,7 @@ export const router = createRouter({
     { component: FeedView, name: "feed", path: "/posts/:id?" },
     // :id optional for the same reason as the feed — the modal opens over the grid.
     { component: CalendarView, name: "calendar", path: "/calendar/:id?" },
+    { component: ActivityView, name: "activity", path: "/activity/:id?" },
     { component: SettingsView, name: "settings", path: "/settings" },
     { path: "/:pathMatch(.*)*", redirect: "/posts" },
   ],

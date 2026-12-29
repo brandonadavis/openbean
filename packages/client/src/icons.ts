@@ -1,6 +1,7 @@
 /** Feather-style 24×24 outline paths (MIT). Stroked, not filled, unless `filled` is set. */
 export const ICONS = {
   arrowUp: ["M12 19V5", "M5 12l7-7 7 7"],
+  bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.73 21a2 2 0 0 1-3.46 0"],
   calendar: [
     "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
     "M16 2v4",

@@ -2,10 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
-import PageDimmer from "../components/PageDimmer.vue";
 import PostCard from "../components/PostCard.vue";
-import PostModal from "../components/PostModal.vue";
-import { SHEET_MS, useOpenPost } from "../composables/open-post.ts";
+import PostSheet from "../components/PostSheet.vue";
+import { useOpenPost } from "../composables/open-post.ts";
 import { useInfiniteScroll } from "../composables/viewport.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import { type CachedPost, feed, getPost, loadMore, showFeed } from "../stores/posts.ts";
@@ -69,10 +68,7 @@ watch(
       <button class="button" type="button" @click="loadMore">Retry</button>
     </p>
 
-    <PageDimmer :open="!!openId" />
-    <Transition name="sheet" :duration="SHEET_MS">
-      <PostModal v-if="openId" :post-id="openId" @close="close" />
-    </Transition>
+    <PostSheet :post-id="openId" @close="close" />
   </main>
 </template>
 

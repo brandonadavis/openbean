@@ -37,7 +37,7 @@ openbean refuses to start if you switch.
 
 ## Inviting the family
 
-Sign in as `BOOTSTRAP_ADMIN_EMAIL`. In **Settings**, add the people you want to tag, then
+Sign in as `BOOTSTRAP_ADMIN_EMAIL`. In **Settings** (your picture on the Activity page, on a phone), add the people you want to tag, then
 invite the family. Each invite is for one Google address, works once, and lasts a week.
 
 To shut someone out, set them to *Disabled* in openbean's settings. That takes effect at once.

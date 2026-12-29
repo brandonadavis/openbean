@@ -33,7 +33,7 @@ docker compose up -d openbean
 
 ## 3. Connect the photo account
 
-Sign in, open **Settings**, and choose **Connect Google Photos**. Pick the account that should
+Sign in, open **Settings** (your picture on the Activity page, on a phone), and choose **Connect Google Photos**. Pick the account that should
 hold the photos; it can be yours, or one made for the family.
 
 - Google warns that it hasn't verified the app. It's your own: choose **Advanced**, then

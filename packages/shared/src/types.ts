@@ -107,3 +107,19 @@ export type PostDetail = PostView & {
   next_id: number | null;
   prev_id: number | null;
 };
+
+export type ActivityKind = "post" | "comment" | "post_like" | "comment_like";
+/** `kind` and `id` together are unique; `id` is the post's or the comment's. */
+export type ActivityItem = {
+  kind: ActivityKind;
+  id: number;
+  post_id: number;
+  /** When it happened; for likes, the latest of them. */
+  at: string;
+  /** Who did it. Everyone who liked it, latest first, or else the one author. */
+  actors: Author[];
+  /** The comment that was written or liked. */
+  comment: { author: Author; body: string } | null;
+};
+/** `posts` holds each post the items are about, once. */
+export type ActivityPage = { cursor: string | null; items: ActivityItem[]; posts: PostView[] };

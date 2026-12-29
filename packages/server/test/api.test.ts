@@ -537,3 +537,94 @@ test("immich-setup configures Immich", async () => {
   assert.equal(state.config.oauth.autoRegister, false);
   assert.equal(state.config.server.externalDomain, "https://photos.test");
 });
+
+test("activity lists posts, comments and likes, newest first, with likes grouped", async () => {
+  const id = await newPost("bob", { body: "old photo", post_date: "2001-01-01" });
+  const comment = await json(
+    await call("cid", `/api/posts/${id}/comments`, {
+      body: JSON.stringify({ body: "so cute" }),
+      method: "POST",
+    }),
+  );
+  await call("cid", `/api/posts/${id}/like`, { method: "POST" });
+  await call("ada", `/api/posts/${id}/like`, { method: "POST" });
+  await call("bob", `/api/comments/${comment.id}/like`, { method: "POST" });
+  // Spread out, as it all happens within a millisecond or two here.
+  const at = (n: number) => `2099-01-01T00:00:0${n}.000Z`;
+  await env.db.run("UPDATE posts SET published_at = ? WHERE id = ?", at(1), id);
+  await env.db.run("UPDATE comments SET created_at = ? WHERE id = ?", at(2), comment.id);
+  const like = "UPDATE likes SET created_at = ? WHERE likeable_type = ? AND likeable_id = ?";
+  await env.db.run(`${like} AND user_id = ?`, at(3), "post", id, users.cid.id);
+  await env.db.run(`${like} AND user_id = ?`, at(4), "post", id, users.ada.id);
+  await env.db.run(like, at(5), "comment", comment.id);
+
+  const page = await json(await call("ada", "/api/activity?limit=4"));
+  assert.deepEqual(
+    page.items.map((i: { kind: string; id: number; at: string; actors: { name: string }[] }) => [
+      i.kind,
+      i.id,
+      i.at,
+      i.actors.map((a) => a.name),
+    ]),
+    [
+      ["comment_like", comment.id, at(5), ["bob"]],
+      ["post_like", id, at(4), ["ada", "cid"]],
+      ["comment", comment.id, at(2), ["cid"]],
+      ["post", id, at(1), ["bob"]],
+    ],
+  );
+  assert.equal(page.items[0].comment.body, "so cute");
+  assert.equal(page.items[0].comment.author.name, "cid");
+  assert.deepEqual(
+    page.posts.map((p: { id: number; liked_by_me: boolean }) => [p.id, p.liked_by_me]),
+    [[id, true]],
+  );
+
+  await call("bob", `/api/posts/${id}`, { method: "DELETE" });
+  const after = await json(await call("ada", "/api/activity?limit=100"));
+  assert.ok(!after.items.some((i: { post_id: number }) => i.post_id === id));
+});
+
+test("activity on private posts and drafts stays with those who can see them", async () => {
+  await seed("gil", "member");
+  const secret = await newPost("bob", { is_private: true });
+  const draft = await json(await call("bob", "/api/posts", { body: "{}", method: "POST" }));
+  for (const post of [secret, draft.id]) {
+    const comment = await json(
+      await call("bob", `/api/posts/${post}/comments`, {
+        body: JSON.stringify({ body: "hush" }),
+        method: "POST",
+      }),
+    );
+    await call("bob", `/api/posts/${post}/like`, { method: "POST" });
+    await call("bob", `/api/comments/${comment.id}/like`, { method: "POST" });
+  }
+  const seenBy = async (who: string, post: number) => {
+    const page = await json(await call(who, "/api/activity?limit=100"));
+    const items = page.items.filter((i: { post_id: number }) => i.post_id === post).length;
+    return [items, page.posts.filter((p: { id: number }) => p.id === post).length];
+  };
+  for (const who of ["ada", "bob", "cid"]) assert.deepEqual(await seenBy(who, secret), [4, 1]);
+  assert.deepEqual(await seenBy("gil", secret), [0, 0]);
+  for (const who of ["ada", "bob", "gil"]) assert.deepEqual(await seenBy(who, draft.id), [0, 0]);
+});
+
+test("activity pages by cursor without gaps or repeats, even within one instant", async () => {
+  await env.db.run("UPDATE comments SET created_at = '2026-01-01T00:00:00.000Z'");
+  await env.db.run("UPDATE likes SET created_at = '2026-01-01T00:00:00.000Z'");
+  const keys = (page: { items: { kind: string; id: number }[] }) =>
+    page.items.map((i) => `${i.kind}:${i.id}`);
+  const all = keys(await json(await call("ada", "/api/activity?limit=100")));
+  const paged: string[] = [];
+  let cursor: string | null = "";
+  while (cursor !== null) {
+    const query: string = cursor && `&cursor=${encodeURIComponent(cursor)}`;
+    const page = await json(await call("ada", `/api/activity?limit=2${query}`));
+    paged.push(...keys(page));
+    cursor = page.cursor;
+  }
+  assert.ok(all.length > 4 && all.length < 100);
+  assert.deepEqual(paged, all);
+  assert.equal((await call("ada", "/api/activity?cursor=nope")).status, 400);
+  assert.equal((await call(null, "/api/activity")).status, 401);
+});

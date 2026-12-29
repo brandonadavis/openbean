@@ -4,7 +4,9 @@ import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
+import { backTo } from "../composables/open-post.ts";
 import { day } from "../format.ts";
+import { clearActivity } from "../stores/activity.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
 import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
@@ -113,13 +115,20 @@ const signOut = async () => {
   // The next sign-in is not necessarily the same person, so leave them nothing.
   settings.users = [];
   settings.invites = [];
+  clearActivity();
   router.push("/login");
 };
 </script>
 
 <template>
   <main class="container">
-    <h1>Settings</h1>
+    <header class="settings__head">
+      <button class="icon-button settings__back" type="button" aria-label="Back to activity"
+        @click="backTo(router, '/activity')">
+        <AppIcon name="chevronLeft" />
+      </button>
+      <h1>Settings</h1>
+    </header>
     <p v-if="settings.error" class="error settings__error" role="alert">{{ settings.error }}</p>
 
     <section class="settings__section">
@@ -259,6 +268,28 @@ const signOut = async () => {
 </template>
 
 <style scoped>
+.settings__head {
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--space-4);
+}
+
+.settings__head h1 {
+  margin: 0;
+}
+
+/* Lines the arrow up with the text below, rather than its touch target. */
+.settings__back {
+  margin-left: calc(var(--space-3) * -1);
+}
+
+/* The rail is always there to leave by. */
+@media (min-width: 960px) {
+  .settings__back {
+    display: none;
+  }
+}
+
 .settings__error {
   padding: 0 var(--space-4);
 }

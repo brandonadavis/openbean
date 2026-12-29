@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { session } from "./auth.ts";
+import { activityRoutes } from "./routes/activity.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { commentRoutes } from "./routes/comments.ts";
 import { inviteRoutes } from "./routes/invites.ts";
@@ -32,6 +33,7 @@ postRoutes(app);
 mediaRoutes(app);
 commentRoutes(app);
 likeRoutes(app);
+activityRoutes(app);
 
 // Without this an unknown API path would fall through to the SPA and answer 200 with HTML.
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));

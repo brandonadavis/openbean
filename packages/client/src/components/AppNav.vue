@@ -11,6 +11,7 @@ const items: { icon: IconName; label: string; name: string; to: string }[] = [
   { icon: "home", label: "Home", name: "feed", to: "/posts" },
   { icon: "calendar", label: "Calendar", name: "calendar", to: "/calendar" },
   { icon: "plus", label: "Create", name: "new-post", to: "/posts/new" },
+  { icon: "bell", label: "Activity", name: "activity", to: "/activity" },
   { icon: "settings", label: "Settings", name: "settings", to: "/settings" },
 ];
 </script>
@@ -21,7 +22,13 @@ const items: { icon: IconName; label: string; name: string; to: string }[] = [
       v-for="item in items"
       :key="item.name"
       class="nav__item"
-      :class="{ 'nav__item--active': route.name === item.name }"
+      :class="[
+        `nav__item--${item.name}`,
+        {
+          'nav__item--active': route.name === item.name,
+          'nav__item--parent': item.name === 'activity' && route.name === 'settings',
+        },
+      ]"
       :to="item.to"
       :aria-current="route.name === item.name ? 'page' : undefined"
     >
@@ -76,6 +83,17 @@ const items: { icon: IconName; label: string; name: string; to: string }[] = [
 
 .nav__item--active {
   color: var(--color-accent);
+}
+
+/* A phone gets to settings from the activity page, so that is the tab it belongs to. */
+@media (max-width: 959.98px) {
+  .nav__item--settings {
+    display: none;
+  }
+
+  .nav__item--parent {
+    color: var(--color-accent);
+  }
 }
 
 /* Desktop: a plain stack of links in the left margin. No bar, no background — it
