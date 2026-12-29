@@ -37,7 +37,6 @@ async function unavailable(c: Context, upstream?: Response) {
   await upstream?.body?.cancel();
   // Never cached: the file may only be a minute away from existing.
   c.header("Cache-Control", "no-store");
-  // Immich says 400 for "not found or no access", which to a reader is the same as 404.
   return upstream && upstream.status < 500 && upstream.status !== 429
     ? c.json({ error: "Not found" }, 404)
     : c.json({ error: "Media is unavailable right now" }, 502);
@@ -105,7 +104,7 @@ function failed(c: Context, err: unknown) {
   return c.json({ error: `Could not store the file${reason}` }, 502);
 }
 
-const isOrder = (n: number) => Number.isSafeInteger(n) && n >= 0;
+const isOrder = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >= 0;
 
 export function mediaRoutes(app: Hono<AppEnv>) {
   /**
@@ -128,7 +127,6 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
     const body = c.req.raw.body;
     if (!body) return c.json({ error: "Empty file" }, 400);
-    const modified = new Date(Number(c.req.header("x-modified-at")) || Date.now());
 
     let assetId: string;
     try {
@@ -137,7 +135,6 @@ export function mediaRoutes(app: Hono<AppEnv>) {
         filename: file.filename,
         maxBytes,
         mime: file.mime,
-        modifiedAt: (Number.isNaN(modified.getTime()) ? new Date() : modified).toISOString(),
         size,
       });
       assetId = uploaded.id;
@@ -151,11 +148,11 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
   /** Where the browser can send a file itself. A null `url` means send it to openbean. */
   app.post("/api/posts/:id/media/direct", async (c) => {
-    const { name, type, size } = await c.req.json();
+    const { name, type, size } = await c.req.json<Record<string, unknown>>();
     const ok = await admit(c, String(name ?? ""), String(type ?? ""), Number(size));
     if (ok instanceof Response) return ok;
     const { direct } = c.env.backend;
-    if (!direct || !(Number(size) > 0)) return c.json({ url: null });
+    if (!(Number(size) > 0)) return c.json({ url: null });
     try {
       return c.json({
         url: await direct.start({ mime: ok.file.mime, size: Number(size) }, c.env.APP_ORIGIN),
@@ -167,12 +164,12 @@ export function mediaRoutes(app: Hono<AppEnv>) {
 
   /** The browser has sent the file; `token` is what the storage gave it back. */
   app.post("/api/posts/:id/media/direct/finish", async (c) => {
-    const { name, type, token, order } = await c.req.json();
+    const { name, type, token, order } = await c.req.json<Record<string, unknown>>();
     if (!isOrder(order)) return c.json({ error: "Invalid order" }, 400);
     const ok = await admit(c, String(name ?? ""), String(type ?? ""));
     if (ok instanceof Response) return ok;
     const { direct } = c.env.backend;
-    if (!direct || typeof token !== "string" || !token) {
+    if (typeof token !== "string" || !token) {
       return c.json({ error: "Not found" }, 404);
     }
     let assetId: string;
@@ -235,15 +232,5 @@ export function mediaRoutes(app: Hono<AppEnv>) {
       upstream,
       kind === "video" ? "private, no-cache" : "private, max-age=31536000, immutable",
     );
-  });
-
-  app.get("/api/users/:id/avatar", async (c) => {
-    const user = await c.env.db.first<{ external_id: string }>(
-      "SELECT external_id FROM users WHERE id = ?",
-      c.req.param("id"),
-    );
-    if (!user || !c.env.backend.avatar) return c.json({ error: "Not found" }, 404);
-    const upstream = await c.env.backend.avatar(user.external_id).catch(() => undefined);
-    return upstream?.ok ? relay(upstream, "private, max-age=86400") : unavailable(c, upstream);
   });
 }

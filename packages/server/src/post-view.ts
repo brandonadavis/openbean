@@ -27,7 +27,6 @@ function mediaView(m: Media) {
   const url = (kind: string) => `/api/media/${m.id}/${kind}?v=${m.asset_id.slice(-12)}`;
   return {
     display_url: m.ready ? url("preview") : null,
-    duration_ms: m.duration_ms,
     height: m.height,
     id: m.id,
     ready: !!m.ready,

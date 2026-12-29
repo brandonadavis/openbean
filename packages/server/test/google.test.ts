@@ -29,7 +29,7 @@ const call = (path: string, cookie = "", init: RequestInit = {}) =>
   app.fetch(
     new Request(`http://localhost${path}`, {
       ...init,
-      headers: { cookie, ...(init.headers ?? {}) },
+      headers: { cookie, origin: env.APP_ORIGIN, ...(init.headers ?? {}) },
     }),
     env,
   );
@@ -80,7 +80,6 @@ test("sign in, connect, post, delete and repost", async () => {
   assert.equal(connected.to.searchParams.get("access_type"), "offline");
   assert.deepEqual(await json(await call("/api/library", cookie)), {
     account: "lib@example.com",
-    backend: "google",
   });
 
   state.processing = true;

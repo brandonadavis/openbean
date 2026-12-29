@@ -1,13 +1,14 @@
 {
   "name": "openbean",
   "private": true,
-  "packageManager": "yarn@4.12.0",
+  "packageManager": "yarn@4.19.0",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "yarn workspace @openbean/client build",
     "dev": "yarn workspace @openbean/client dev",
+    "dev:fake": "yarn workspace @openbean/server dev:fake",
     "dev:server": "yarn workspace @openbean/server dev",
     "start": "yarn workspace @openbean/server start",
     "test": "yarn workspaces foreach -A --include \"@openbean/*\" run test",
@@ -15,6 +16,6 @@
     "validate": "biome check --write"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.5"
+    "@biomejs/biome": "^2"
   }
 }

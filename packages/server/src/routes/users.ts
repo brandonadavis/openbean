@@ -4,11 +4,10 @@ import type { AppEnv, User } from "../types.ts";
 import { text } from "../util.ts";
 
 export function userRoutes(app: Hono<AppEnv>) {
-  /** Where media is stored, and for Google Photos whose library it is. */
-  app.get("/api/library", requireAdmin, async (c) => {
-    const { library, name } = c.env.backend;
-    return c.json({ account: (await library?.account()) ?? null, backend: name });
-  });
+  /** Whose Google Photos library media is stored in. */
+  app.get("/api/library", requireAdmin, async (c) =>
+    c.json({ account: await c.env.backend.library.account() }),
+  );
 
   app.get("/api/users", async (c) =>
     c.json(
@@ -51,8 +50,10 @@ export function userRoutes(app: Hono<AppEnv>) {
     ) {
       return c.json({ error: "Cannot demote the last admin" }, 400);
     }
+    // Disabling ends their sessions for good, or enabling them again would bring those back.
     await c.env.db.run(
-      "UPDATE users SET role = ?, has_private_feed_access = ? WHERE id = ?",
+      `UPDATE users SET role = ?1, has_private_feed_access = ?2,
+         session_version = session_version + (?1 = 'disabled') WHERE id = ?3`,
       body.role ?? target.role,
       body.has_private_feed_access === undefined
         ? target.has_private_feed_access

@@ -1,5 +1,4 @@
-# openbean with the Immich backend (docs/immich.md), for a Traefik host. Expects Immich's server container to be called
-# immich-server and to sit on a network called immich-net in the same project.
+# openbean (docs/google-photos.md), for a Traefik host.
 services:
   openbean:
     image: ghcr.io/brandonadavis/openbean:latest
@@ -10,14 +9,14 @@ services:
     environment:
       - APP_ORIGIN=https://beans.${DNS_DOMAIN}
       - BOOTSTRAP_ADMIN_EMAIL=${OPENBEAN_ADMIN_EMAIL}
-      # Container to container: uploads and video never leave the host.
-      - IMMICH_URL=http://immich-server:2283
-      - IMMICH_API_KEY=${OPENBEAN_IMMICH_API_KEY}
+      # From `openssl rand -base64 32`.
+      - JWT_SECRET=${OPENBEAN_JWT_SECRET}
+      - GOOGLE_CLIENT_ID=${OPENBEAN_GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${OPENBEAN_GOOGLE_CLIENT_SECRET}
     volumes:
       - "${PRIMARY_MOUNT}/openbean:/data"
     networks:
       openbean-net: {}
-      immich-net: {}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=openbean-net"
@@ -30,5 +29,3 @@ services:
 networks:
   openbean-net:
     name: openbean-net
-  immich-net:
-    name: immich-net

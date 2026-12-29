@@ -6,6 +6,10 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     method,
   });
   if (!res.ok) {
+    // Signed out from another device. Loading afresh is what finds that out. Drafts are kept.
+    if (res.status === 401 && path !== "/auth/me" && location.pathname !== "/login") {
+      location.reload();
+    }
     const detail = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(detail?.error || `${res.status} ${res.statusText}`);
   }
@@ -48,8 +52,8 @@ function send(
 }
 
 /**
- * Sends one photo or video: straight to the storage where the backend allows it, otherwise
- * (or if that fails) through openbean as the raw request body. Returns its media id.
+ * Sends one photo or video: straight to Google Photos, or if that
+ * fails through openbean as the raw request body. Returns its media id.
  */
 export async function uploadMedia(
   postId: number,
@@ -82,7 +86,6 @@ export async function uploadMedia(
       "Content-Type": file.type || "application/octet-stream",
       // Header values are Latin-1 only, and file names aren't.
       "X-Filename": encodeURIComponent(file.name),
-      "X-Modified-At": String(file.lastModified),
     },
     file,
     onProgress,

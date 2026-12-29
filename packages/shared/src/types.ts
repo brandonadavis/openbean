@@ -14,6 +14,8 @@ export type User = {
   avatar_url: string | null;
   role: Role;
   has_private_feed_access: number;
+  /** Sessions issued under any other version are over. */
+  session_version: number;
   created_at: string;
 };
 
@@ -41,8 +43,6 @@ export type Media = {
   ready: number;
   width: number | null;
   height: number | null;
-  duration_ms: number | null;
-  checksum: string | null;
   created_at: string;
 };
 
@@ -79,7 +79,7 @@ export type PhotoView = {
   id: number;
   type: MediaType;
   sort_order: number;
-  /** False while Immich is still making thumbnails; the image URLs are null until then. */
+  /** False while Google is still processing it; the image URLs are null until then. */
   ready: boolean;
   /** ~360px, for placeholders and the calendar. */
   thumb_url: string | null;
@@ -89,7 +89,6 @@ export type PhotoView = {
   video_url: string | null;
   width: number | null;
   height: number | null;
-  duration_ms: number | null;
 };
 
 export type PostView = Post & {

@@ -4,7 +4,7 @@ import type { Media, MediaType } from "./types.ts";
 import { marks } from "./util.ts";
 
 /**
- * Upload formats and the extension each is stored under. An allowlist: the backends
+ * Upload formats and the extension each is stored under. An allowlist: Google
  * would also take SVG, RAW and the like, none of which belong in a feed.
  */
 const EXT: Record<string, string> = {
@@ -32,7 +32,7 @@ export function classify(
   contentType: string | undefined,
   name: string,
 ): { type: MediaType; filename: string; mime: string } | null {
-  // Control characters would let a crafted name forge multipart headers.
+  // Names end up in the log, where control characters could forge a line.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
   const clean = name.replace(/[\u0000-\u001f\u007f]/g, "").replace(/^.*[\\/]/, "");
   const dot = clean.lastIndexOf(".");
@@ -58,12 +58,10 @@ export async function settle(db: Db, backend: Backend, rows: Media[]) {
           if (!info) return;
           Object.assign(row, { ...info, ready: 1 });
           await db.run(
-            `UPDATE post_media SET ready = 1, width = ?, height = ?, duration_ms = ?, checksum = ?
+            `UPDATE post_media SET ready = 1, width = ?, height = ?
              WHERE id = ?`,
             info.width,
             info.height,
-            info.duration_ms,
-            info.checksum,
             row.id,
           );
         } catch {

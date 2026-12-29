@@ -8,10 +8,10 @@ const SESSION_DAYS = 30;
 
 const secret = (c: Context<AppEnv>) => new TextEncoder().encode(c.env.JWT_SECRET);
 
-export async function issueSession(c: Context<AppEnv>, userId: number) {
-  const token = await new SignJWT({})
+export async function issueSession(c: Context<AppEnv>, user: User) {
+  const token = await new SignJWT({ v: user.session_version })
     .setProtectedHeader({ alg: "HS256" })
-    .setSubject(String(userId))
+    .setSubject(String(user.id))
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DAYS}d`)
     .sign(secret(c));
@@ -24,22 +24,33 @@ export async function issueSession(c: Context<AppEnv>, userId: number) {
   });
 }
 
-export function clearSession(c: Context<AppEnv>) {
+/** Ends all of the user's sessions, not just this browser's: the cookie may have been copied. */
+export async function endSessions(c: Context<AppEnv>) {
+  const user = c.get("user");
+  if (user) {
+    await c.env.db.run(
+      "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
+      user.id,
+    );
+  }
   setCookie(c, COOKIE, "", { httpOnly: true, maxAge: 0, path: "/", sameSite: "Lax" });
 }
 
 /**
  * Resolves the session cookie to a live user row on every request, so role and
- * private-feed changes take effect without re-issuing the (unrevocable) JWT.
+ * private-feed changes take effect without re-issuing the JWT, and so that raising the
+ * user's `session_version` revokes it.
  * Everything outside /api/auth/ requires one.
  */
 export const session: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, COOKIE);
   if (token) {
     try {
-      const { payload } = await jwtVerify(token, secret(c));
+      const { payload } = await jwtVerify(token, secret(c), { algorithms: ["HS256"] });
       const user = await c.env.db.first<User>("SELECT * FROM users WHERE id = ?", payload.sub);
-      if (user && user.role !== "disabled") c.set("user", user);
+      if (user && user.role !== "disabled" && user.session_version === payload.v) {
+        c.set("user", user);
+      }
     } catch {
       // expired or tampered — treated as signed out
     }

@@ -1,10 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { app } from "./app.ts";
-import type { Backend } from "./backends/backend.ts";
 import { google } from "./backends/google.ts";
-import { immich } from "./backends/immich.ts";
 import { sqlite } from "./db.ts";
 import type { Bindings } from "./types.ts";
 
@@ -17,53 +14,31 @@ const required = (name: string) => optional(name) ?? fail(`${name} is not set`);
 
 const db = sqlite(process.env.SQLITE_PATH ?? "data/openbean.db", "migrations");
 
-/** Which backend is whichever one is configured. */
-function backend(): Backend {
-  const albumName = optional("ALBUM_NAME");
-  if (optional("IMMICH_URL") && optional("GOOGLE_CLIENT_ID")) {
-    return fail("Set IMMICH_URL or GOOGLE_CLIENT_ID, not both");
-  }
-  if (optional("GOOGLE_CLIENT_ID")) {
-    return google({
-      albumName,
-      clientId: required("GOOGLE_CLIENT_ID"),
-      clientSecret: required("GOOGLE_CLIENT_SECRET"),
-      db,
-    });
-  }
-  if (!optional("IMMICH_URL")) return fail("Set IMMICH_URL or GOOGLE_CLIENT_ID");
-  return immich({
-    albumName,
-    apiKey: required("IMMICH_API_KEY"),
-    db,
-    url: required("IMMICH_URL"),
-  });
+if (await db.first("SELECT 1 FROM settings WHERE key = 'backend' AND value = 'immich'")) {
+  fail("This database's photos are in Immich, which openbean no longer supports; start a new one");
 }
 
-/** A value openbean makes up once and keeps. */
-async function remembered(key: string, value: string) {
-  await db.run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", key, value);
-  const row = await db.first<{ value: string }>("SELECT value FROM settings WHERE key = ?", key);
-  return row?.value ?? value;
+/** Never kept in the database: whoever has it can sign in as anyone. */
+const jwtSecret = required("JWT_SECRET");
+if (jwtSecret.length < 32) {
+  fail("JWT_SECRET must be at least 32 characters, such as from `openssl rand -base64 32`");
 }
 
 const env: Bindings = {
   // A trailing slash would make the sign-in callback a URL Google has never heard of.
   APP_ORIGIN: required("APP_ORIGIN").replace(/\/+$/, ""),
   BOOTSTRAP_ADMIN_EMAIL: process.env.BOOTSTRAP_ADMIN_EMAIL,
-  backend: backend(),
+  backend: google({
+    albumName: optional("ALBUM_NAME"),
+    clientId: required("GOOGLE_CLIENT_ID"),
+    clientSecret: required("GOOGLE_CLIENT_SECRET"),
+    db,
+  }),
   db,
-  JWT_SECRET:
-    optional("JWT_SECRET") ??
-    (await remembered("jwt_secret", randomBytes(32).toString("base64url"))),
+  JWT_SECRET: jwtSecret,
   MAX_MEDIA_PER_POST: process.env.MAX_MEDIA_PER_POST,
   MAX_UPLOAD_MB: process.env.MAX_UPLOAD_MB,
 };
-
-const stored = await remembered("backend", env.backend.name);
-if (stored !== env.backend.name) {
-  fail(`This database belongs to the ${stored} backend; start ${env.backend.name} with a new one`);
-}
 
 // SPA assets; the API is mounted on /api so there is no route overlap.
 app.use("/*", serveStatic({ root: "./public" }));

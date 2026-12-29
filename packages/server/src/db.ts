@@ -1,4 +1,12 @@
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -13,11 +21,30 @@ export interface Db {
 const bind = (params: unknown[]) =>
   params.map((v) => (typeof v === "boolean" ? +v : v === undefined ? null : v)) as never[];
 
+/** The file holds the photo account's token, so only its owner may read it. */
+function restrict(path: string) {
+  closeSync(openSync(path, "a", 0o600));
+  // SQLite makes these two with the permissions of the first, but they may be there already.
+  for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+    if (!existsSync(file)) continue;
+    try {
+      chmodSync(file, 0o600);
+    } catch (err) {
+      console.warn(`Could not make ${file} private:`, (err as Error).message);
+    }
+  }
+}
+
 /** Opens the database and applies each pending migration file exactly once. */
 export function sqlite(path: string, migrationsDir: string): Db {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path !== ":memory:") {
+    mkdirSync(dirname(path), { recursive: true });
+    restrict(path);
+  }
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
+  // What is deleted is overwritten, rather than left in the file.
+  db.exec("PRAGMA secure_delete = ON");
   db.exec("CREATE TABLE IF NOT EXISTS _migrations (file TEXT PRIMARY KEY)");
 
   const applied = new Set(

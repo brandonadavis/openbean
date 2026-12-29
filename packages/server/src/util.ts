@@ -10,7 +10,7 @@ export function text(v: unknown, max: number): string | null {
 export const isDate = (v: unknown): v is string =>
   typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 
-/** Just enough to catch a typo; Immich and Google have the final say. */
+/** Just enough to catch a typo; Google has the final say. */
 export const email = (v: unknown) => {
   const s = text(v, 254)?.toLowerCase() ?? null;
   return s && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : null;
