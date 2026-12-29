@@ -134,7 +134,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="compose container">
-    <h1>{{ post ? "Edit post" : postId ? "Draft" : "New post" }}</h1>
+    <!-- An edit is titled by the sheet's own header. -->
+    <h1 v-if="!post">{{ postId ? "Draft" : "New post" }}</h1>
 
     <input ref="picker" type="file" accept="image/*,video/*" multiple hidden @change="add" />
     <input ref="camera" type="file" accept="image/*" capture="environment" hidden @change="add" />

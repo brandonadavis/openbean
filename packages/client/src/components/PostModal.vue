@@ -246,6 +246,7 @@ onBeforeUnmount(() => {
         </button>
 
         <PostByline v-if="post && !editing" :key="post.id" class="modal__byline" :post="post" />
+        <h1 v-else-if="post" class="modal__title">Edit post</h1>
 
         <div class="modal__tools">
           <template v-if="!editing">
@@ -517,6 +518,12 @@ onBeforeUnmount(() => {
 
 .modal__byline {
   flex: 1;
+}
+
+.modal__title {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
 }
 
 .modal__tools {
@@ -828,7 +835,9 @@ onBeforeUnmount(() => {
     padding: 0;
   }
 
-  .modal__byline {
+  .modal__byline,
+  .modal__title {
+    flex: 1;
     padding-left: var(--space-1);
   }
 
