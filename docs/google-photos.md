@@ -42,17 +42,24 @@ hold the photos; it can be yours, or one made for the family.
 
 Once posts exist, you can reconnect the same account but not switch to another.
 
-## The album
+## The albums
 
-Uploads go into an album called **openbean**, made on the first upload. Set `ALBUM_NAME` to
-call it something else. A new name only applies to new uploads, and renames the deleted
-album below to match. The photos are also in the account's main library, as Google Photos
-has no hidden place to put them; use an account of its own to keep them out of yours.
+Uploads go into an album for the year they were **taken**, whatever date the post has:
+**openbean 2025**, **openbean 2026** and so on, each made when first needed. The year comes from the date
+Google Photos has for the photo, in UTC, so one taken late on New Year's Eve can land in the
+next year. Files with no date of their own count as taken when they were uploaded.
+
+Set `ALBUM_NAME` to use something other than "openbean". A new name only applies to new
+uploads, and renames the deleted album below to match. The photos are also in the account's main library, as
+Google Photos has no hidden place to put them; use an account of its own to keep them out of
+yours.
+
+Photos posted before there was an album a year stay in the single **openbean** album.
 
 ## Clearing out deleted photos
 
 Google's API can't delete anything. When a post or photo is deleted in openbean, it moves
-from the **openbean** album to one called **openbean – deleted**. Now and then, open that album in Google Photos,
+from its album to one called **openbean – deleted**. Now and then, open that album in Google Photos,
 select everything, and choose **Move to trash** (removing from the album is not enough).
 Posting the same file again takes it back out of the album.
 
@@ -65,6 +72,8 @@ try:
    request`, videos won't play properly there.
 2. Delete a post with a photo, and look for it in **openbean – deleted**.
 3. Post the same photo again, and check that it has left the album.
+4. Post an old photo and an old video, and check that each is in the album for the year it was
+   taken.
 
 ## Limits
 
