@@ -96,6 +96,7 @@ async function attach(
     postId,
     assetId,
   );
+  void c.env.backend.syncText?.();
   return c.json({ id: row?.id }, 201);
 }
 
@@ -195,6 +196,7 @@ export function mediaRoutes(app: Hono<AppEnv>) {
     );
     // Already gone counts as done, so an edit that was cut off partway can be retried.
     if (media) await discardUnused(c.env.db, c.env.backend, [media.asset_id]);
+    void c.env.backend.syncText?.();
     return c.json({ ok: true });
   });
 

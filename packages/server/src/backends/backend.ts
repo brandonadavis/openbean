@@ -43,6 +43,12 @@ export interface Backend {
   ): Promise<Response>;
   /** No post uses these any more. Must be recoverable. */
   discard(ids: string[]): Promise<void>;
+  /**
+   * Set when the storage shows posts' text beside their media. Call it without waiting, once
+   * a published post's text or media has changed. Never rejects: what fails is tried again
+   * next time.
+   */
+  syncText?(): Promise<void>;
 
   /** Set when an admin has to authorise the storage account from the app. */
   library?: {

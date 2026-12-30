@@ -188,6 +188,7 @@ export function postRoutes(app: Hono<AppEnv>) {
       post.id,
     );
     if (body.person_ids) await setPeople(c.env.db, post.id, body.person_ids);
+    if (post.published_at) void c.env.backend.syncText?.();
     return c.json(await c.env.db.first<Post>("SELECT * FROM posts WHERE id = ?", post.id));
   });
 
@@ -203,6 +204,7 @@ export function postRoutes(app: Hono<AppEnv>) {
     if (!post) return c.json({ error: "Not found" }, 404);
     if (!post.published_at) {
       await c.env.db.run("UPDATE posts SET published_at = ? WHERE id = ?", now(), post.id);
+      void c.env.backend.syncText?.();
     }
     uploading.delete(post.id);
     return c.json(await c.env.db.first<Post>("SELECT * FROM posts WHERE id = ?", post.id));

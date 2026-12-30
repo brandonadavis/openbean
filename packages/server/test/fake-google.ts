@@ -12,7 +12,12 @@ export function fakeGoogle() {
     albums: new Map<string, Set<string>>(),
     /** When whatever is uploaded next was taken; undefined leaves it out of the answer. */
     created: "2026-05-01T12:00:00Z" as string | undefined,
-    items: new Map<string, { bytes: Buffer; created?: string; video: boolean }>(),
+    /** Refuses changes to descriptions, as when the day's quota is spent. */
+    exhausted: false,
+    items: new Map<
+      string,
+      { bytes: Buffer; created?: string; description?: string; video: boolean }
+    >(),
     /** Scopes left unticked on the consent screen. */
     partialConsent: false,
     processing: false,
@@ -95,6 +100,7 @@ export function fakeGoogle() {
       const id = `AB-${createHash("sha1").update(upload.bytes).digest("hex")}`;
       const { created } = fake;
       fake.items.set(id, {
+        ...fake.items.get(id),
         bytes: upload.bytes,
         created,
         video: upload.mime.startsWith("video/"),
@@ -127,8 +133,15 @@ export function fakeGoogle() {
     const id = at.pathname.replace("/mediaItems/", "");
     const item = fake.items.get(id);
     if (!item) return send(404, {});
+    if (req.method === "PATCH") {
+      if (fake.exhausted) return send(429, {});
+      if (at.searchParams.get("updateMask") !== "description") return send(400, {});
+      if (body.description.length >= 1000) return send(400, {});
+      item.description = body.description;
+    }
     return send(200, {
       baseUrl: `${url}/media/${id}`,
+      description: item.description,
       mediaMetadata: {
         creationTime: item.created,
         height: "720",

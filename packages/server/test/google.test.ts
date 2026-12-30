@@ -197,3 +197,71 @@ test("each photo goes in the album for the year it was taken", async () => {
   assert.equal(inAlbum("openbean 2019").length, 0);
   assert.equal(inAlbum("openbean – deleted").length, 3);
 });
+
+test("a published post's text is its media's description", async () => {
+  const { cookie } = await through("/api/auth/google/login", "boss@example.com");
+  const sync = () => env.backend.syncText?.();
+  const send = (path: string, method: string, body: object = {}) =>
+    call(path, cookie, { body: JSON.stringify(body), method });
+  const create = async (body: string) =>
+    (await json(await send("/api/posts", "POST", { body }))).id;
+  const upload = async (post: number, name: string) => {
+    const res = await call(`/api/posts/${post}/media`, cookie, {
+      body: name,
+      headers: { "content-type": "image/jpeg", "x-filename": name },
+      method: "POST",
+    });
+    assert.equal(res.status, 201);
+  };
+  const item = (name: string) => {
+    const found = [...state.items.values()].find((i) => i.bytes.toString() === name);
+    assert.ok(found);
+    return found;
+  };
+
+  const first = await create("At the beach");
+  await upload(first, "beach.jpg");
+  await sync();
+  assert.equal(item("beach.jpg").description, undefined, "drafts are not written");
+  await send(`/api/posts/${first}/publish`, "POST");
+  await sync();
+  assert.equal(item("beach.jpg").description, "At the beach");
+
+  // Added to a post that's already out.
+  await upload(first, "sand.jpg");
+  await sync();
+  assert.equal(item("sand.jpg").description, "At the beach");
+
+  // Shared by two posts, then by one again.
+  const second = await create("Look back");
+  await upload(second, "beach.jpg");
+  await send(`/api/posts/${second}/publish`, "POST");
+  await sync();
+  assert.equal(item("beach.jpg").description, "At the beach\n\nLook back");
+  await send(`/api/posts/${second}`, "DELETE");
+  await sync();
+  assert.equal(item("beach.jpg").description, "At the beach");
+
+  // What fails is caught up with later.
+  state.exhausted = true;
+  await send(`/api/posts/${first}`, "PATCH", { body: `${"x".repeat(997)}😀 and more` });
+  await sync();
+  assert.equal(item("beach.jpg").description, "At the beach");
+  state.exhausted = false;
+  await sync();
+  assert.equal(item("beach.jpg").description, `${"x".repeat(997)}…`);
+
+  await send(`/api/posts/${first}`, "PATCH", { body: "" });
+  await sync();
+  assert.equal(item("beach.jpg").description, "");
+
+  // From before descriptions: filled in, unless someone wrote one by hand.
+  await env.db.run("DELETE FROM google_descriptions");
+  item("sand.jpg").description = "By hand";
+  for (const text of ["Old post", "Old post, edited"]) {
+    await send(`/api/posts/${first}`, "PATCH", { body: text });
+    await sync();
+    assert.equal(item("beach.jpg").description, text);
+    assert.equal(item("sand.jpg").description, "By hand");
+  }
+});

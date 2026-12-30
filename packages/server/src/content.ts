@@ -20,6 +20,8 @@ export async function deletePost(db: Db, backend: Backend, postId: number) {
     backend,
     media.map((m) => m.asset_id),
   );
+  // Another post may share its media.
+  void backend.syncText?.();
 }
 
 /** Delete a comment, its likes, and fix the post's denormalised counter. */

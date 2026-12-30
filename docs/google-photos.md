@@ -56,6 +56,22 @@ yours.
 
 Photos posted before there was an album a year stay in the single **openbean** album.
 
+## Descriptions
+
+A post's text is written to each of its photos and videos as the description, which Google
+Photos shows in the info panel. It's written when the post is published, and follows later
+edits.
+
+- Descriptions are under 1000 characters, so longer text is cut short there.
+- Something posted twice gets the text of both posts.
+- **Text of private posts is included.** Anyone you share the account or its albums with can
+  read it.
+- Edit the text in openbean, not in Google Photos: the next edit to the post overwrites it.
+- Posts from before openbean did this are filled in when it starts. To stay within
+  Google's daily limit it does 1000 photos at a time, and carries on at the next start or
+  change to a post. Any that already have a description keep it.
+- Deleted photos keep their last description.
+
 ## Clearing out deleted photos
 
 Google's API can't delete anything. When a post or photo is deleted in openbean, it moves
@@ -74,6 +90,8 @@ try:
 3. Post the same photo again, and check that it has left the album.
 4. Post an old photo and an old video, and check that each is in the album for the year it was
    taken.
+5. Publish a post with text, and look for it in the photo's info panel. Then clear the
+   text, and check that it goes: Google doesn't document whether it can be emptied.
 
 ## Limits
 

@@ -23,6 +23,10 @@ const SCOPES = ["appendonly", "readonly.appcreateddata", "edit.appcreateddata"].
 const URL_TTL = 50 * 60_000;
 const CALL_TIMEOUT = 15_000;
 const STATUS_TIMEOUT = 2_000;
+/** Google wants fewer than 1000 characters. */
+const DESCRIPTION_MAX = 999;
+/** Descriptions brought up to date in one go, to leave most of the day's quota alone. */
+const SYNC_MAX = 1000;
 const SIZES = { preview: "=w1440-h1440", thumb: "=w360-h360" } as const;
 
 const GOOGLE = {
@@ -43,6 +47,7 @@ export type GoogleConfig = {
 
 type Item = {
   baseUrl?: string;
+  description?: string;
   mediaMetadata: {
     /** When it was taken, as Google Photos shows it. */
     creationTime?: string;
@@ -58,6 +63,14 @@ type Tokens = {
   id_token?: string;
   scope?: string;
 };
+
+/** The text of an item's posts, cut to what Google takes. */
+function describe(bodies: Set<string>) {
+  const text = [...bodies].join("\n\n");
+  if (text.length <= DESCRIPTION_MAX) return text;
+  // Not through the middle of an emoji.
+  return `${text.slice(0, DESCRIPTION_MAX - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
 
 export function google(config: GoogleConfig): Backend {
   const { clientId, clientSecret, db, albumName = "openbean", endpoints = GOOGLE } = config;
@@ -101,14 +114,19 @@ export function google(config: GoogleConfig): Backend {
     return access.token;
   }
 
-  async function api<T>(path: string, body?: unknown, timeout = CALL_TIMEOUT): Promise<T> {
+  async function api<T>(
+    path: string,
+    body?: unknown,
+    timeout = CALL_TIMEOUT,
+    method = body === undefined ? "GET" : "POST",
+  ): Promise<T> {
     const res = await fetch(endpoints.api + path, {
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: {
         Authorization: `Bearer ${await accessToken()}`,
         "Content-Type": "application/json",
       },
-      method: body === undefined ? "GET" : "POST",
+      method,
       signal: AbortSignal.timeout(timeout),
     });
     const text = await res.text();
@@ -236,6 +254,11 @@ export function google(config: GoogleConfig): Backend {
         await removeFromAlbum(deletedAlbum, [id]);
         await db.run("DELETE FROM discarded WHERE asset_id = ?", id);
       }
+      // Whatever description it has came in the file, so a post's text may replace it.
+      await db.run(
+        "INSERT OR IGNORE INTO google_descriptions (asset_id, description) VALUES (?, '')",
+        id,
+      );
       // The photo is stored either way, so don't fail the post over its album.
       const title = await yearAlbum(id, result.mediaItem?.mediaMetadata?.creationTime);
       await db.run(
@@ -248,6 +271,83 @@ export function google(config: GoogleConfig): Backend {
       );
       return { id };
     });
+  }
+
+  /** Items whose description isn't their posts' text, newest post first. */
+  async function outdated() {
+    const rows = await db.all<{ asset_id: string; body: string | null }>(
+      `SELECT m.asset_id, p.body FROM post_media m JOIN posts p ON p.id = m.post_id
+       WHERE p.published_at IS NOT NULL ORDER BY p.id`,
+    );
+    const bodies = new Map<string, Set<string>>();
+    for (const { asset_id, body } of rows) {
+      const texts = bodies.get(asset_id) ?? new Set();
+      if (body) texts.add(body);
+      // Moved to the end, so the order is that of each item's latest post.
+      bodies.delete(asset_id);
+      bodies.set(asset_id, texts);
+    }
+    const written = new Map(
+      (
+        await db.all<{ asset_id: string; description: string | null }>(
+          "SELECT asset_id, description FROM google_descriptions",
+        )
+      ).map((r) => [r.asset_id, r.description]),
+    );
+    return [...bodies]
+      .reverse()
+      .map(([id, texts]) => ({ id, isNew: !written.has(id), text: describe(texts) }))
+      .filter(({ id, text }) => written.get(id) !== null && (written.get(id) ?? "") !== text)
+      .slice(0, SYNC_MAX);
+  }
+
+  async function writeDescription(id: string, text: string, isNew: boolean) {
+    // Outside the try: not being connected is no fault of the item's.
+    await accessToken();
+    let wrote: string | null = text;
+    try {
+      // From before openbean wrote descriptions, so someone may have typed their own.
+      const own = isNew ? (await item(id)).description : undefined;
+      if (own && own !== text) wrote = null;
+      else {
+        const path = `/mediaItems/${id}?updateMask=description`;
+        await api(path, { description: text }, CALL_TIMEOUT, "PATCH");
+      }
+    } catch (err) {
+      // Deleted in Google Photos, or refused: asking again won't help until the text changes.
+      if (!(err instanceof BackendError) || (err.status !== 400 && err.status !== 404)) throw err;
+      console.warn(`Could not describe ${id}:`, err.message);
+    }
+    await db.run(
+      "INSERT OR REPLACE INTO google_descriptions (asset_id, description) VALUES (?, ?)",
+      id,
+      wrote,
+    );
+  }
+
+  let syncing: Promise<void> | null = null;
+  let changed = false;
+  /** One run at a time; a change during it starts the list over. */
+  function syncText() {
+    changed = true;
+    syncing ??= (async () => {
+      try {
+        while (changed) {
+          changed = false;
+          if (!(await get("google_refresh_token"))) return;
+          for (const { id, isNew, text } of await outdated()) {
+            // Queued one by one, so uploads don't wait for the whole list.
+            await serial(() => writeDescription(id, text, isNew));
+            if (changed) break;
+          }
+        }
+      } catch (err) {
+        console.warn("Could not update descriptions:", err instanceof Error ? err.message : err);
+      } finally {
+        syncing = null;
+      }
+    })();
+    return syncing;
   }
 
   function authorizeUrl(
@@ -407,12 +507,14 @@ export function google(config: GoogleConfig): Backend {
           await db.run("DELETE FROM settings WHERE key LIKE 'google_album:%'");
           await db.run("DELETE FROM discarded");
           await db.run("DELETE FROM google_albums");
+          await db.run("DELETE FROM google_descriptions");
         }
         await set("google_refresh_token", t.refresh_token);
         await set("google_account_id", identity.id);
         await set("google_account", identity.email);
         access = null;
         urls.clear();
+        void syncText();
       },
 
       connectUrl: async (redirectUri, state, challenge) =>
@@ -431,6 +533,8 @@ export function google(config: GoogleConfig): Backend {
         prompt: "select_account",
         scope: "openid email profile",
       }),
+
+    syncText,
 
     async upload(file) {
       const headers: Record<string, string | number> = {
