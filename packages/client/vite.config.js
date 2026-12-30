@@ -40,11 +40,11 @@ export default defineConfig({
         theme_color: "#ffffff",
       },
       registerType: "autoUpdate",
-      // The server already does the SPA fallback. Letting the SW also own navigations via navigateFallback is
-      // redundant and fragile: if its precached index.html entry is ever stale/evicted
-      // (e.g. mid-deploy), the cache-bound NavigationRoute has nothing to fall back to and
-      // the page fails to load with ERR_FAILED until a hard refresh bypasses the SW.
-      workbox: { navigateFallback: undefined },
+      // Launching from the home screen paints from the precache instead of waiting on the
+      // network, which can take seconds once iOS has discarded a dormant app. If the
+      // precached page is ever missing, workbox fetches /index.html from the server.
+      // /api belongs to the server: sign-in navigates there and has to reach it.
+      workbox: { navigateFallback: "index.html", navigateFallbackDenylist: [/^\/api\//, /^\/healthz$/] },
     }),
   ],
   server: {

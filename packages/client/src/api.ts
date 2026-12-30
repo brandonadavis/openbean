@@ -1,3 +1,12 @@
+/** The server answered, and said no. Anything else thrown means it couldn't be reached. */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** Same-origin JSON fetch. Throws the server's `error` string so views can just print it. */
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -7,7 +16,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   });
   if (!res.ok) {
     const detail = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(detail?.error || `${res.status} ${res.statusText}`);
+    throw new ApiError(detail?.error || `${res.status} ${res.statusText}`, res.status);
   }
   return res.json() as Promise<T>;
 }

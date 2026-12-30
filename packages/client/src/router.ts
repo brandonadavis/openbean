@@ -1,3 +1,4 @@
+import { watch } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import { currentUser, sessionReady } from "./stores/session.ts";
 import ActivityView from "./views/ActivityView.vue";
@@ -46,4 +47,10 @@ router.beforeEach(async (to) => {
   await sessionReady;
   if (!to.meta.public && !currentUser.value) return { name: "login", query: to.query };
   if (to.meta.public && currentUser.value) return { name: "feed" };
+});
+
+// The session can turn out to be over after a remembered user was already let in.
+watch(currentUser, (user) => {
+  const { meta, query } = router.currentRoute.value;
+  if (!user && !meta.public) router.replace({ name: "login", query });
 });
