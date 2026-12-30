@@ -80,7 +80,11 @@ const server = serve({
 console.log(`openbean listening on :${port}`);
 
 env.backend.check().then(
-  (status) => console.log(status),
+  (status) => {
+    console.log(status);
+    // Whatever changed while the backend was away, or before openbean did this.
+    void env.backend.syncText?.();
+  },
   (err) => console.warn("The backend is not reachable yet:", err.message),
 );
 
