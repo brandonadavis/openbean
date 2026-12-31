@@ -59,7 +59,10 @@ export function fakeGoogle() {
       const item = fake.items.get(media[1]);
       if (!item) return send(404, {});
       const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
-      res.writeHead(range ? 206 : 200, { "Content-Type": "image/jpeg", "X-Suffix": media[2] });
+      res.writeHead(range ? 206 : 200, {
+        "Content-Type": media[2] === "dv" ? "video/mp4" : "image/jpeg",
+        "X-Suffix": media[2],
+      });
       return res.end(
         range ? item.bytes.subarray(Number(range[1]), Number(range[2]) + 1) : item.bytes,
       );

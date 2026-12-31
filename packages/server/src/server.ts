@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { app } from "./app.ts";
 import type { Backend } from "./backends/backend.ts";
 import { google } from "./backends/google.ts";
 import { immich } from "./backends/immich.ts";
+import { copies } from "./copies.ts";
 import { sqlite } from "./db.ts";
 import type { Bindings } from "./types.ts";
 
@@ -15,7 +17,8 @@ const fail = (message: string): never => {
 };
 const required = (name: string) => optional(name) ?? fail(`${name} is not set`);
 
-const db = sqlite(process.env.SQLITE_PATH ?? "data/openbean.db", "migrations");
+const dbPath = process.env.SQLITE_PATH ?? "data/openbean.db";
+const db = sqlite(dbPath, "migrations");
 
 /** Which backend is whichever one is configured. */
 function backend(): Backend {
@@ -63,6 +66,13 @@ const env: Bindings = {
 const stored = await remembered("backend", env.backend.name);
 if (stored !== env.backend.name) {
   fail(`This database belongs to the ${stored} backend; start ${env.backend.name} with a new one`);
+}
+
+if (env.backend.download) {
+  const dir = optional("MEDIA_DIR") ?? join(dirname(dbPath), "media");
+  env.copies = copies(db, env.backend, dir);
+  env.copies.start();
+  console.log(`Keeping copies of photos and videos in ${dir}`);
 }
 
 // SPA assets; the API is mounted on /api so there is no route overlap.

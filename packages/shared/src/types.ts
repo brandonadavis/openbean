@@ -98,6 +98,23 @@ export type PostView = Post & {
   people: Pick<Person, "id" | "name">[];
   photos: PhotoView[];
 };
+/** Copies of posts' media on openbean's own disk. */
+export type CopyStatus = {
+  /** Photos and videos in posts, and how many of them have a copy. */
+  total: number;
+  saved: number;
+  /** Tried and not saved yet; these are retried. */
+  failing: number;
+  /** Copies kept of what has since been deleted. */
+  trashed: number;
+  /** On disk, `trashed` included. */
+  bytes: number;
+  /** Why nothing is being saved right now. */
+  problem: string | null;
+};
+/** Where media is stored. `copies` is null when none are made. */
+export type LibraryView = { account: string | null; backend: string; copies: CopyStatus | null };
+
 /** An unpublished post of one's own. `uploading` while some device is still sending its media. */
 export type DraftView = PostView & { uploading: boolean };
 export type CommentView = Comment & { author: Author; liked_by_me: boolean };

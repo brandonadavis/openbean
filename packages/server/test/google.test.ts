@@ -81,6 +81,7 @@ test("sign in, connect, post, delete and repost", async () => {
   assert.deepEqual(await json(await call("/api/library", cookie)), {
     account: "lib@example.com",
     backend: "google",
+    copies: null,
   });
 
   state.processing = true;

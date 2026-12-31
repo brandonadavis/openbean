@@ -1,3 +1,5 @@
+import type { CopyStatus } from "@openbean/shared";
+
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 const UNITS = [
   ["year", 31536000],
@@ -39,3 +41,16 @@ export const today = () => new Date().toLocaleDateString("sv");
 /** "September 2026" from a "YYYY-MM". */
 export const monthLabel = (ym: string) =>
   new Date(`${ym}-01T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+/** "1,240 of 1,250 photos and videos are copied to this server (3.2 GB). 3 failed and will be retried." */
+export function copiesText({ saved, total, failing, trashed, bytes }: CopyStatus) {
+  const n = (value: number) => value.toLocaleString();
+  const size = bytes < 1e9 ? `${n(Math.ceil(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+  return [
+    `${n(saved)} of ${n(total)} photos and videos are copied to this server (${size}).`,
+    failing && `${n(failing)} failed and will be retried.`,
+    trashed && `That includes the space for ${n(trashed)} kept from deleted posts and photos.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

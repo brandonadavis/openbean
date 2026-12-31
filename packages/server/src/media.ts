@@ -24,6 +24,9 @@ const EXT: Record<string, string> = {
 const TYPES = Object.fromEntries(Object.entries(EXT).map(([type, ext]) => [ext, type]));
 TYPES[".jpeg"] = "image/jpeg";
 
+/** For a file the backend hands over, which may not be a type we'd take as an upload. */
+export const extensionFor = (mime: string) => EXT[mime] ?? ".bin";
+
 /**
  * What a picked file is and what to call it, or null if it isn't something we accept.
  * Falls back to the name because desktop browsers report no type at all for .heic.

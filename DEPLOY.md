@@ -7,7 +7,7 @@ follow that guide:
 | --- | --- | --- |
 | Runs on your server | openbean and Immich | openbean only |
 | Deleting a post | Photos go to Immich's trash | Photos are collected in an album for you to delete |
-| Space used | Your disk | The Google account's storage |
+| Space used | Your disk | The Google account's storage, and your disk for a copy |
 
 The choice is fixed once there are posts: photo ids from one mean nothing to the other, and
 openbean refuses to start if you switch.
@@ -19,7 +19,7 @@ openbean refuses to start if you switch.
 | `APP_ORIGIN` | Where browsers reach openbean, such as `https://beans.example.com` |
 | `BOOTSTRAP_ADMIN_EMAIL` | Your Google address. It becomes the first admin |
 
-`/data` holds the SQLite database, and has to be writable by the container's `user:`.
+`/data` holds the SQLite database and, with Google Photos, a copy of every photo and video. It has to be writable by the container's `user:`.
 [`.env.example`](./packages/server/.env.example) lists the optional settings.
 
 ## Traefik

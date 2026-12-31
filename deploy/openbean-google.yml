@@ -13,6 +13,8 @@ services:
       - GOOGLE_CLIENT_SECRET=${OPENBEAN_GOOGLE_CLIENT_SECRET}
     volumes:
       - "${PRIMARY_MOUNT}/openbean:/data"
+      # Optional: keep the copies of photos and videos on another disk.
+      # - "/mnt/other-disk/openbean:/data/media"
     networks:
       openbean-net: {}
     labels:

@@ -348,6 +348,18 @@ export function google(config: GoogleConfig): Backend {
       });
     },
 
+    async download(id, variant) {
+      const { baseUrl, mediaMetadata: meta } = await item(id);
+      if (meta.video?.status === "FAILED") throw new Error("Google could not process the video");
+      if (!baseUrl || (meta.video && meta.video.status !== "READY")) return null;
+      // As good as the API gives: photos lose their location, videos are transcoded.
+      const suffix = { original: meta.video ? "=dv" : "=d" }[variant];
+      return {
+        response: await fetch(baseUrl + suffix, { headers: { "Accept-Encoding": "identity" } }),
+        takenAt: meta.creationTime,
+      };
+    },
+
     async fetch(id, kind, method, headers) {
       const video =
         (await db.first<{ type: string }>("SELECT type FROM post_media WHERE asset_id = ?", id))

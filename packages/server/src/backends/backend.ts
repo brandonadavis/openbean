@@ -41,6 +41,11 @@ export interface Backend {
     method: string,
     headers: Record<string, string>,
   ): Promise<Response>;
+  /**
+   * A file to keep on openbean's own disk, or null while the backend is still processing it.
+   * Set when the backend stores media somewhere that could go away.
+   */
+  download?(id: string, variant: CopyVariant): Promise<Download | null>;
   /** No post uses these any more. Must be recoverable. */
   discard(ids: string[]): Promise<void>;
 
@@ -55,6 +60,10 @@ export interface Backend {
 
 export type Identity = { id: string; email: string; name: string; picture?: string | null };
 export type MediaKind = "preview" | "thumb" | "video";
+/** Which version of a file: just the best there is, so far. */
+export type CopyVariant = "original";
+/** `takenAt` is an ISO date, when the backend knows it. */
+export type Download = { response: Response; takenAt?: string };
 export type MediaInfo = {
   width: number;
   height: number;

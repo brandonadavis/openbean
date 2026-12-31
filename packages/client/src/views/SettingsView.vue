@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { Person, User } from "@openbean/shared";
+import type { LibraryView, Person, User } from "@openbean/shared";
 import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api.ts";
 import AppIcon from "../components/AppIcon.vue";
 import { backTo } from "../composables/open-post.ts";
-import { day } from "../format.ts";
+import { copiesText, day } from "../format.ts";
 import { clearActivity } from "../stores/activity.ts";
 import { loadPeople, people } from "../stores/people.ts";
 import { currentUser, isAdmin, logout } from "../stores/session.ts";
@@ -14,7 +14,7 @@ import { type InviteRow, loadSettings, settings } from "../stores/settings.ts";
 const router = useRouter();
 
 /** Set when storage is Google Photos, which an admin connects from here. */
-const library = ref<{ backend: string; account: string | null }>();
+const library = ref<LibraryView>();
 // Connecting is a round trip through Google, which reports failure in the URL.
 const connectError = String(useRoute().query.error ?? "");
 
@@ -157,6 +157,12 @@ const signOut = async () => {
               : "Not connected. Nothing can be posted until you choose an account to store photos in."
           }}
         </p>
+        <template v-if="library.copies">
+          <p class="muted settings__hint">{{ copiesText(library.copies) }}</p>
+          <p v-if="library.copies.problem" class="error" role="alert">
+            Saving copies is paused: {{ library.copies.problem }}
+          </p>
+        </template>
         <a class="button" href="/api/auth/google/connect">
           {{ library.account ? "Reconnect" : "Connect Google Photos" }}
         </a>

@@ -56,6 +56,26 @@ yours.
 
 Photos posted before there was an album a year stay in the single **openbean** album.
 
+## Copies on your own disk
+
+In the background, openbean downloads a copy of every photo and video in a post or draft, in
+case Google Photos ever goes away. That includes everything posted before this existed. It
+takes one file every 20 seconds, newest first, to leave most of Google's daily limit for the
+app: about 4,000 a day. **Settings** shows how far it has got.
+
+- They go in `media`, next to the database. Set `MEDIA_DIR` to put them elsewhere, ideally on
+  another disk. To move them later, move the files too.
+- Files are named by the day they were taken: `original/2026/2026-05-01_1f0c….jpg`.
+- They are the best Google's API gives, which isn't quite what was uploaded: photos lose their
+  **location**, and videos are Google's **high-quality transcode**. For the exact originals,
+  use [Google Takeout](https://takeout.google.com).
+- Nothing deletes a copy. When a post or photo is deleted, its copy stays and is marked as
+  trashed in the database (`media_copies.trashed_at`). Something deleted before its turn came
+  has no copy.
+- It pauses when less than 2 GB is free, or if the disk looks unmounted.
+- `media_copies` in the database says which file belongs to which photo, so back up the
+  database along with the files. openbean doesn't show photos from the copies yet.
+
 ## Clearing out deleted photos
 
 Google's API can't delete anything. When a post or photo is deleted in openbean, it moves
@@ -84,5 +104,4 @@ try:
   up to 20 GB.
 - Videos are played from Google's transcoded copy, and show no duration.
 - Google allows 10,000 API requests a day.
-- **Backups:** the originals are only in that account.
-  [Google Takeout](https://takeout.google.com) exports them.
+- **Backups:** see [Copies on your own disk](#copies-on-your-own-disk).
